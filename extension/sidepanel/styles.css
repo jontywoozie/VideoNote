@@ -358,6 +358,137 @@ button:disabled {
   background: #e0e7ff;
 }
 
+.quiz-result {
+  display: grid;
+  gap: 14px;
+  margin-top: 12px;
+  border-top: 1px solid #e5e9f2;
+  padding-top: 12px;
+}
+
+.quiz-empty {
+  margin: 0;
+  color: #b42318;
+  line-height: 1.6;
+}
+
+.quiz-question {
+  padding: 12px;
+  border: 1px solid #e5e9f2;
+  border-radius: 10px;
+  background: #fcfcfd;
+}
+
+.quiz-question-text {
+  margin: 0 0 10px;
+  color: #1d2939;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.quiz-options {
+  display: grid;
+  gap: 8px;
+}
+
+.quiz-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 9px 10px;
+  border: 1px solid #d0d5dd;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #344054;
+  text-align: left;
+  font-weight: 500;
+}
+
+.quiz-option:hover:not(:disabled) {
+  border-color: #a5b4fc;
+  background: #f5f7ff;
+}
+
+.quiz-option:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.quiz-option-key {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #3730a3;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.quiz-option-text {
+  min-width: 0;
+  line-height: 1.5;
+}
+
+.quiz-option.correct {
+  border-color: #6ce9a6;
+  background: #ecfdf3;
+  color: #027a48;
+}
+
+.quiz-option.correct .quiz-option-key {
+  background: #027a48;
+  color: #ffffff;
+}
+
+.quiz-option.wrong {
+  border-color: #fda29b;
+  background: #fef3f2;
+  color: #b42318;
+}
+
+.quiz-option.wrong .quiz-option-key {
+  background: #b42318;
+  color: #ffffff;
+}
+
+.quiz-actions {
+  margin-top: 10px;
+}
+
+.quiz-reveal-button {
+  flex: 0 0 auto;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.quiz-feedback {
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 8px;
+  background: #f9fafb;
+}
+
+.quiz-answer-result {
+  margin: 0 0 6px;
+  color: #1d2939;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.quiz-explanation {
+  margin: 0 0 8px;
+  color: #475467;
+  line-height: 1.6;
+}
+
+.quiz-feedback .evidence-row {
+  margin-top: 0;
+}
+
 .toast {
   position: fixed;
   left: 12px;

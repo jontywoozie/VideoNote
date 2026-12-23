@@ -69,3 +69,13 @@ export function generateNote(apiBase, rawSubtitle, title) {
     }),
   });
 }
+
+export function generateQuiz(apiBase, rawSubtitle, title) {
+  return requestJson(apiBase, "/api/quiz/generate", {
+    method: "POST",
+    body: JSON.stringify({
+      raw: rawSubtitle,
+      title: title || null,
+    }),
+  });
+}

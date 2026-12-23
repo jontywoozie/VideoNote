@@ -10,7 +10,7 @@
     <header class="app-header">
       <div>
         <h1>VideoNote</h1>
-        <p class="subtitle">M2.4.1 结构化笔记</p>
+        <p class="subtitle">M2.4.2 自测题</p>
       </div>
       <span id="healthPill" class="pill pill-muted">未检查</span>
     </header>
@@ -65,6 +65,16 @@
         <button id="generateNoteButton" type="button">生成笔记</button>
         <p id="noteMessage" class="message" role="status"></p>
         <div id="noteResult" class="note-result" hidden></div>
+      </section>
+
+      <section class="card">
+        <h2>自测题</h2>
+        <p class="hint">
+          基于当前字幕生成选择题。作答后显示正误、解析和视频证据，也可以直接查看答案。
+        </p>
+        <button id="generateQuizButton" type="button">生成自测题</button>
+        <p id="quizMessage" class="message" role="status"></p>
+        <div id="quizResult" class="quiz-result" hidden></div>
       </section>
     </main>
 

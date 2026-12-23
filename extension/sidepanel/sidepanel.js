@@ -1,6 +1,7 @@
 import {
   checkHealth,
   generateNote,
+  generateQuiz,
   getApiBase,
   parseSubtitles,
   saveApiBase,
@@ -28,6 +29,10 @@ const elements = {
   generateNoteButton: document.querySelector("#generateNoteButton"),
   noteMessage: document.querySelector("#noteMessage"),
   noteResult: document.querySelector("#noteResult"),
+
+  generateQuizButton: document.querySelector("#generateQuizButton"),
+  quizMessage: document.querySelector("#quizMessage"),
+  quizResult: document.querySelector("#quizResult"),
 
   seekToast: document.querySelector("#seekToast"),
 };
@@ -238,6 +243,155 @@ function renderNote(note) {
   }
 }
 
+function createQuizOption(option, questionId) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "quiz-option";
+  button.dataset.questionId = questionId;
+  button.dataset.optionKey = option.key;
+
+  const key = document.createElement("span");
+  key.className = "quiz-option-key";
+  key.textContent = option.key;
+
+  const text = document.createElement("span");
+  text.className = "quiz-option-text";
+  text.textContent = option.text;
+
+  button.append(key, text);
+  return button;
+}
+
+function revealQuizAnswer(questionElement, selectedKey = null) {
+  if (questionElement.dataset.answered === "true") {
+    return;
+  }
+
+  const answerKey = questionElement.dataset.answerKey;
+  const optionButtons = questionElement.querySelectorAll(".quiz-option");
+
+  for (const button of optionButtons) {
+    button.disabled = true;
+    button.classList.toggle("correct", button.dataset.optionKey === answerKey);
+
+    if (
+      selectedKey &&
+      button.dataset.optionKey === selectedKey &&
+      selectedKey !== answerKey
+    ) {
+      button.classList.add("wrong");
+    }
+  }
+
+  const result = questionElement.querySelector(".quiz-answer-result");
+  result.textContent = selectedKey
+    ? selectedKey === answerKey
+      ? "回答正确。"
+      : `回答错误，正确答案是 ${answerKey}。`
+    : `正确答案是 ${answerKey}。`;
+
+  questionElement.querySelector(".quiz-feedback").hidden = false;
+  questionElement.querySelector(".quiz-reveal-button").hidden = true;
+  questionElement.dataset.answered = "true";
+}
+
+function renderQuiz(quiz) {
+  elements.quizResult.hidden = false;
+  elements.quizResult.replaceChildren();
+
+  const questions = Array.isArray(quiz.questions) ? quiz.questions : [];
+  if (questions.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "quiz-empty";
+    empty.textContent = "模型本次没有返回有效题目，请重新生成。";
+    elements.quizResult.appendChild(empty);
+    return;
+  }
+
+  questions.forEach((question, index) => {
+    const article = document.createElement("article");
+    article.className = "quiz-question";
+    article.dataset.questionId = question.id;
+    article.dataset.answerKey = question.answer_key;
+
+    const headingRow = document.createElement("div");
+    headingRow.className = "note-heading-row";
+
+    const heading = document.createElement("h4");
+    heading.className = "note-heading";
+    heading.textContent = `第 ${index + 1} 题`;
+
+    const firstEvidence = Array.isArray(question.evidence)
+      ? question.evidence[0]
+      : null;
+    const timestampButton = createTimestampButton(
+      question.start,
+      question.timestamp,
+      firstEvidence?.cue_id || ""
+    );
+    headingRow.append(heading, timestampButton);
+    article.appendChild(headingRow);
+
+    const questionText = document.createElement("p");
+    questionText.className = "quiz-question-text";
+    questionText.textContent = question.question;
+    article.appendChild(questionText);
+
+    const options = document.createElement("div");
+    options.className = "quiz-options";
+    for (const option of question.options || []) {
+      options.appendChild(createQuizOption(option, question.id));
+    }
+    article.appendChild(options);
+
+    const actions = document.createElement("div");
+    actions.className = "row quiz-actions";
+    const revealButton = document.createElement("button");
+    revealButton.type = "button";
+    revealButton.className = "secondary quiz-reveal-button";
+    revealButton.textContent = "直接查看答案";
+    actions.appendChild(revealButton);
+    article.appendChild(actions);
+
+    const feedback = document.createElement("div");
+    feedback.className = "quiz-feedback";
+    feedback.hidden = true;
+
+    const answerResult = document.createElement("p");
+    answerResult.className = "quiz-answer-result";
+    feedback.appendChild(answerResult);
+
+    if (question.explanation) {
+      const explanation = document.createElement("p");
+      explanation.className = "quiz-explanation";
+      explanation.textContent = question.explanation;
+      feedback.appendChild(explanation);
+    }
+
+    const evidenceRow = renderEvidence(question.evidence);
+    if (evidenceRow) {
+      feedback.appendChild(evidenceRow);
+    }
+
+    article.appendChild(feedback);
+    elements.quizResult.appendChild(article);
+  });
+}
+
+document.addEventListener("click", (event) => {
+  const quizOption = event.target.closest(".quiz-option");
+  if (quizOption && !quizOption.disabled) {
+    const questionElement = quizOption.closest(".quiz-question");
+    revealQuizAnswer(questionElement, quizOption.dataset.optionKey);
+    return;
+  }
+
+  const revealButton = event.target.closest(".quiz-reveal-button");
+  if (revealButton && !revealButton.disabled) {
+    revealQuizAnswer(revealButton.closest(".quiz-question"));
+  }
+});
+
 document.addEventListener("click", async (event) => {
   const button = event.target.closest(".timestamp-button");
   if (!button || button.disabled) {
@@ -405,6 +559,55 @@ elements.generateNoteButton.addEventListener("click", async () => {
     setMessage(elements.noteMessage, error.message, "error");
   } finally {
     setLoading(elements.generateNoteButton, false);
+  }
+});
+
+elements.generateQuizButton.addEventListener("click", async () => {
+  if (currentSubtitleRaw === null) {
+    setMessage(
+      elements.quizMessage,
+      "请先读取 B 站字幕，或粘贴并解析字幕 JSON。",
+      "error"
+    );
+    return;
+  }
+
+  const apiBase = await getApiBase();
+  setLoading(elements.generateQuizButton, true, "出题中...");
+  setMessage(
+    elements.quizMessage,
+    "模型正在根据字幕生成选择题，长视频可能需要等待数十秒...",
+    ""
+  );
+  elements.quizResult.hidden = true;
+
+  try {
+    const quiz = await generateQuiz(
+      apiBase,
+      currentSubtitleRaw,
+      currentVideoTitle
+    );
+    renderQuiz(quiz);
+
+    const count = quiz.questions?.length || 0;
+    if (count > 0) {
+      setMessage(
+        elements.quizMessage,
+        `自测题生成完成：${count} 道。选择答案后可查看解析和视频证据。`,
+        "success"
+      );
+    } else {
+      setMessage(
+        elements.quizMessage,
+        "模型本次没有返回有效题目，请稍后重新生成。",
+        "error"
+      );
+    }
+  } catch (error) {
+    elements.quizResult.hidden = true;
+    setMessage(elements.quizMessage, error.message, "error");
+  } finally {
+    setLoading(elements.generateQuizButton, false);
   }
 });
 
