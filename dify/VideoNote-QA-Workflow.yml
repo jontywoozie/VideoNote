@@ -1,0 +1,146 @@
+app:
+  name: VideoNote 视频问答
+  description: 基于 FastAPI 检索出的字幕上下文生成带 cue_ids 的视频问答 JSON。
+  icon: 🎬
+  icon_background: "#EEF2FF"
+  mode: workflow
+  use_icon_as_answer_icon: false
+  kind: app
+  version: 0.7.0
+dependencies: []
+workflow:
+  conversation_variables: []
+  environment_variables: []
+  features: {}
+  graph:
+    edges:
+      - id: start-qa_llm
+        source: start
+        target: qa_llm
+        sourceHandle: source
+        targetHandle: target
+        type: custom
+        data:
+          sourceType: start
+          targetType: llm
+      - id: qa_llm-end
+        source: qa_llm
+        target: end
+        sourceHandle: source
+        targetHandle: target
+        type: custom
+        data:
+          sourceType: llm
+          targetType: end
+    nodes:
+      - id: start
+        type: custom
+        position:
+          x: 80
+          y: 220
+        positionAbsolute:
+          x: 80
+          y: 220
+        data:
+          type: start
+          title: 开始
+          desc: 接收 FastAPI 检索后的字幕上下文、问题和最近对话。
+          variables:
+            - variable: question
+              label: 本轮问题
+              type: paragraph
+              required: true
+              max_length: 1000
+            - variable: context
+              label: 检索到的字幕上下文
+              type: paragraph
+              required: true
+              max_length: 12000
+            - variable: history
+              label: 最近对话文本
+              type: paragraph
+              required: false
+              max_length: 6000
+            - variable: title
+              label: 视频标题
+              type: paragraph
+              required: false
+              max_length: 500
+      - id: qa_llm
+        type: custom
+        position:
+          x: 420
+          y: 220
+        positionAbsolute:
+          x: 420
+          y: 220
+        data:
+          type: llm
+          title: 生成问答 JSON
+          desc: 只依据字幕生成 answered、answer 和 cue_ids。
+          model:
+            provider: langgenius/deepseek/deepseek
+            name: deepseek-chat
+            mode: chat
+            completion_params:
+              temperature: 0.1
+              max_tokens: 1200
+          prompt_template:
+            - role: system
+              text: |
+                你是 VideoNote 的视频内容问答助手。
+
+                你只能依据提供的视频字幕回答问题。对话历史只用于理解“它、这个方法、刚才说的”等指代，不能作为视频之外的事实来源。
+
+                必须遵守：
+                1. 如果字幕证据不足以回答，answered 返回 false，answer 留空，cue_ids 返回空数组。
+                2. answered 为 true 时，answer 要简洁清楚，并通过 cue_ids 引用支撑回答的字幕 ID。
+                3. 不要自己生成 mm:ss 时间戳，后端会根据 cue_id 自动补全。
+                4. 不能使用字幕之外的常识、猜测或其他视频信息补全答案。
+                5. 只返回 JSON，不要返回 Markdown 代码块、解释文字或代码围栏。
+
+                JSON 结构：
+                {
+                  "answered": true,
+                  "answer": "答案正文",
+                  "cue_ids": ["c0001"]
+                }
+            - role: user
+              text: |
+                视频标题：{{#start.title#}}
+
+                以下是检索到的视频字幕片段：
+                {{#start.context#}}
+
+                最近对话：
+                {{#start.history#}}
+
+                本轮问题：{{#start.question#}}
+
+                请严格按约定 JSON 返回。
+          context:
+            enabled: false
+            variable_selector: []
+          vision:
+            enabled: false
+      - id: end
+        type: custom
+        position:
+          x: 780
+          y: 220
+        positionAbsolute:
+          x: 780
+          y: 220
+        data:
+          type: end
+          title: 输出 qa_json
+          outputs:
+            - variable: qa_json
+              value_selector:
+                - qa_llm
+                - text
+              value_type: string
+    viewport:
+      x: 0
+      y: 0
+      zoom: 0.8

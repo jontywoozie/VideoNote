@@ -37,7 +37,7 @@ DIFY_USER=videonote-local
 
 `.env` 已被 `.gitignore` 忽略，不要把真实 Key 提交到 Git 或发到聊天中。
 
-Dify Workflow 的节点、变量、Prompt 和输出映射步骤见 [`DIFY_QA.md`](./DIFY_QA.md)。
+Dify Workflow 的节点、变量、Prompt、DSL 导入文件和输出映射步骤见 [`DIFY_QA.md`](./DIFY_QA.md)。可直接导入 [`../dify/VideoNote-QA-Workflow.yml`](../dify/VideoNote-QA-Workflow.yml)。
 
 检查连通性：
 

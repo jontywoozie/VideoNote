@@ -8,6 +8,23 @@ VideoNote 的视频问答采用“Python 证据链 + Dify 模型编排”的分�
 
 因此这里创建的是 **Workflow**，不是 Chatflow。对话历史由 FastAPI/扩展按当前字幕请求携带，Dify 不需要保存会话，也不需要连接知识库。
 
+## 0. 快速导入 DSL
+
+仓库已提供 Workflow DSL：
+
+```text
+dify/VideoNote-QA-Workflow.yml
+```
+
+在 Dify 工作室选择“导入 DSL 文件”，上传该文件。导入后请检查：
+
+1. LLM 节点中的模型是否为你当前 Dify 已安装并配置 Key 的模型；默认填写的是 DeepSeek 插件标识和 `deepseek-chat`，如果你的 Dify 没有该插件或模型名不同，直接在节点中切换。
+2. 开始节点包含 `question`、`context`、`history`、`title` 四个变量。
+3. 结束节点输出变量名为 `qa_json`，值来自 LLM 节点正文。
+4. 点击“发布”，再到“访问 API”创建 Workflow API Key。
+
+该 DSL 按 Dify 1.x 的 `app.version: 0.7.0` 工作流结构生成。若你的 Dify 版本因 DSL 差异无法导入，按下面的手动步骤创建即可。
+
 ## 1. 创建 Workflow 应用
 
 在 Dify 中新建一个 **Workflow（工作流）** 应用，例如命名为 `VideoNote QA`。
