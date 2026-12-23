@@ -1,8 +1,10 @@
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
+from app.config import settings
 from app.main import app
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "sample_bilibili.json"
@@ -18,11 +20,17 @@ class SubtitleApiTest(unittest.TestCase):
         self.assertEqual(response.json(), {"status": "ok"})
 
     def test_llm_status(self):
-        response = client.get("/api/llm/status")
+        with (
+            patch.object(settings, "qa_provider", "auto"),
+            patch.object(settings, "dify_api_key", ""),
+        ):
+            response = client.get("/api/llm/status")
 
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertEqual(data["provider"], "deepseek")
+        self.assertEqual(data["qa_provider"], "auto")
+        self.assertEqual(data["qa_provider_effective"], "deepseek")
         self.assertIn("enabled", data)
         self.assertTrue(data["model"])
         self.assertNotIn("api_key", data)

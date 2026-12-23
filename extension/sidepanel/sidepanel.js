@@ -1,30 +1,23 @@
 import {
   askVideoQuestion,
-  checkHealth,
+  exportMarkdown,
   generateNote,
   generateQuiz,
   getApiBase,
   parseSubtitles,
-  saveApiBase,
 } from "../src/api.js";
-import { readSubtitleFromActiveTab, seekActiveTab } from "../src/bilibili-tab.js";
-import { SAMPLE_BCC } from "../src/sample-bcc.js";
+import {
+  getActiveBilibiliContext,
+  getVideoPlaybackState,
+  isActiveBilibiliVideoPage,
+  readSubtitleFromActiveTab,
+  seekActiveTab,
+} from "../src/bilibili-tab.js";
 
 const elements = {
-  apiBase: document.querySelector("#apiBase"),
-  saveBaseButton: document.querySelector("#saveBaseButton"),
-  healthButton: document.querySelector("#healthButton"),
-  healthPill: document.querySelector("#healthPill"),
-  settingsMessage: document.querySelector("#settingsMessage"),
-
   readBilibiliButton: document.querySelector("#readBilibiliButton"),
   bilibiliMessage: document.querySelector("#bilibiliMessage"),
   videoMeta: document.querySelector("#videoMeta"),
-
-  subtitleInput: document.querySelector("#subtitleInput"),
-  fillSampleButton: document.querySelector("#fillSampleButton"),
-  parseButton: document.querySelector("#parseButton"),
-  parseMessage: document.querySelector("#parseMessage"),
   cueResult: document.querySelector("#cueResult"),
 
   generateNoteButton: document.querySelector("#generateNoteButton"),
@@ -42,15 +35,28 @@ const elements = {
   chatMessages: document.querySelector("#chatMessages"),
   qaMessage: document.querySelector("#qaMessage"),
 
+  exportControl: document.querySelector("#exportControl"),
+  exportMarkdownButton: document.querySelector("#exportMarkdownButton"),
+  exportMessage: document.querySelector("#exportMessage"),
+
   seekToast: document.querySelector("#seekToast"),
 };
 
 let currentSubtitleRaw = null;
 let currentVideoTitle = null;
+let currentVideoUrl = null;
+let currentVideoContext = null;
+let cueController = null;
+let subtitleLoadInFlight = false;
+let contextReloadTimer = null;
+let pendingContextReload = null;
 let toastTimer = null;
 let qaHistory = [];
 let chatMessages = [];
+let qaExchanges = [];
 let qaLoading = false;
+let currentNote = null;
+let currentQuiz = null;
 
 function setMessage(element, text, type = "") {
   element.textContent = text;
@@ -70,20 +76,43 @@ function showSeekToast(text, type = "") {
   }
 }
 
-function setHealthPill(text, type) {
-  elements.healthPill.textContent = text;
-  elements.healthPill.className = `pill pill-${type}`;
-}
-
 function setLoading(button, loading, loadingText) {
   if (loading) {
-    button.dataset.originalText = button.textContent;
+    button.dataset.originalHtml = button.innerHTML;
     button.textContent = loadingText;
     button.disabled = true;
   } else {
-    button.textContent = button.dataset.originalText || button.textContent;
+    button.innerHTML = button.dataset.originalHtml || button.textContent;
     button.disabled = false;
   }
+}
+
+function hasExportableContent() {
+  const hasNote = Boolean(
+    currentNote &&
+      (currentNote.title ||
+        currentNote.summary ||
+        (currentNote.sections && currentNote.sections.length > 0))
+  );
+  const hasQuiz = Boolean(currentQuiz?.questions?.length);
+  const hasQA = qaExchanges.length > 0;
+
+  return hasNote || hasQuiz || hasQA;
+}
+
+function updateExportAvailability() {
+  if (!elements.exportMarkdownButton || !elements.exportControl) {
+    return;
+  }
+
+  const canExport = hasExportableContent();
+  const hint = canExport
+    ? ""
+    : "先生成笔记、题目或完成一次问答，再导出 Markdown";
+
+  elements.exportMarkdownButton.classList.toggle("is-disabled", !canExport);
+  elements.exportMarkdownButton.setAttribute("aria-disabled", String(!canExport));
+  elements.exportControl.dataset.tip = hint;
 }
 
 function createTimestampButton(start, timestamp, cueId = "") {
@@ -133,60 +162,418 @@ function renderEvidence(evidence) {
 
   const label = document.createElement("span");
   label.className = "evidence-label";
-  label.textContent = "证据";
+  label.textContent = "时间";
 
   const list = document.createElement("span");
   list.className = "evidence-list";
 
-  for (const item of evidence) {
-    list.appendChild(
-      createTimestampButton(item.start, item.timestamp, item.cue_id)
-    );
-  }
+  // 一组证据可能包含多个相邻字幕，界面上只展示最早的起始时间，减少按钮干扰。
+  const primaryEvidence = evidence[0];
+  list.appendChild(
+    createTimestampButton(
+      primaryEvidence.start,
+      primaryEvidence.timestamp,
+      primaryEvidence.cue_id
+    )
+  );
 
   row.append(label, list);
   return row;
 }
 
+const CUE_INITIAL_RENDER_COUNT = 120;
+const CUE_BATCH_RENDER_COUNT = 200;
+let cueRenderToken = 0;
+
+function createCueItem(cue, index) {
+  const item = document.createElement("li");
+  item.className = "cue-item";
+  item.dataset.cueIndex = String(index);
+  item.dataset.start = String(cue.start);
+  item.dataset.timestamp = cue.timestamp;
+  item.tabIndex = 0;
+  item.title = `点击跳转到 ${cue.timestamp}`;
+  item.setAttribute(
+    "aria-label",
+    `字幕 ${cue.id}，${cue.timestamp}，点击跳转到视频对应时间`
+  );
+
+  const meta = document.createElement("span");
+  meta.className = "cue-meta";
+
+  const cueId = document.createElement("span");
+  cueId.className = "cue-id";
+  cueId.textContent = cue.id;
+
+  const timestampButton = createTimestampButton(
+    cue.start,
+    cue.timestamp,
+    cue.id
+  );
+
+  meta.append(cueId, document.createTextNode("·"), timestampButton);
+
+  const text = document.createElement("div");
+  text.className = "cue-text";
+  text.textContent = cue.text;
+
+  item.append(meta, text);
+  return item;
+}
+
+function findCueIndex(cues, time) {
+  let low = 0;
+  let high = cues.length - 1;
+  let answer = -1;
+
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2);
+    if (cues[middle].start <= time + 0.05) {
+      answer = middle;
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+
+  return answer;
+}
+
 function renderCues(cues) {
+  cueRenderToken += 1;
+  const token = cueRenderToken;
+
   elements.cueResult.hidden = false;
+  elements.cueResult.classList.remove("is-collapsed");
   elements.cueResult.replaceChildren();
+
+  let renderedCount = 0;
+  let hasPlaybackTime = false;
+  let activeIndex = -1;
+  let activeElement = null;
+  let followPlayback = true;
+  let revealTargetIndex = -1;
+  let revealRunning = false;
+
+  const toolbar = document.createElement("div");
+  toolbar.className = "cue-toolbar";
+
+  const headingGroup = document.createElement("div");
+  headingGroup.className = "cue-heading-group";
 
   const summary = document.createElement("p");
   summary.className = "cue-summary";
-  summary.textContent = `解析成功，共 ${cues.length} 条有效字幕。以下展示前 20 条：`;
-  elements.cueResult.appendChild(summary);
+  summary.textContent = "字幕解析成功";
+
+  const count = document.createElement("span");
+  count.className = "cue-count";
+
+  headingGroup.append(summary, count);
+
+  const collapseButton = document.createElement("button");
+  collapseButton.type = "button";
+  collapseButton.className = "secondary button-small cue-collapse-button";
+  collapseButton.textContent = "收起列表";
+  collapseButton.setAttribute("aria-expanded", "true");
+
+  toolbar.append(headingGroup, collapseButton);
+
+  const scrollArea = document.createElement("div");
+  scrollArea.className = "cue-scroll";
 
   const list = document.createElement("ol");
   list.className = "cue-list";
+  scrollArea.appendChild(list);
 
-  for (const cue of cues.slice(0, 20)) {
-    const item = document.createElement("li");
-    item.className = "cue-item";
+  const footer = document.createElement("div");
+  footer.className = "cue-footer";
 
-    const meta = document.createElement("span");
-    meta.className = "cue-meta";
+  const followStatus = document.createElement("span");
+  followStatus.className = "cue-follow-status";
 
-    const cueId = document.createElement("span");
-    cueId.textContent = cue.id;
+  const followDot = document.createElement("i");
+  followDot.className = "cue-follow-dot";
+  followDot.setAttribute("aria-hidden", "true");
 
-    const timestampButton = createTimestampButton(
-      cue.start,
-      cue.timestamp,
-      cue.id
+  const followText = document.createElement("span");
+  followText.className = "cue-follow-text";
+
+  followStatus.append(followDot, followText);
+
+  const resumeButton = document.createElement("button");
+  resumeButton.type = "button";
+  resumeButton.className = "secondary cue-resume-button";
+  resumeButton.textContent = "回到当前播放";
+  resumeButton.hidden = true;
+
+  const loadHint = document.createElement("span");
+  loadHint.className = "cue-load-hint";
+
+  footer.append(followStatus, resumeButton, loadHint);
+  elements.cueResult.append(toolbar, scrollArea, footer);
+
+  function updateFooter() {
+    const total = cues.length;
+    const remaining = total - renderedCount;
+
+    count.textContent = `已显示 ${renderedCount}/${total} 条`;
+
+    if (!hasPlaybackTime) {
+      followText.textContent = "播放视频后自动跟随";
+    } else if (followPlayback) {
+      followText.textContent = "跟随播放中";
+    } else {
+      followText.textContent = "已暂停跟随";
+    }
+
+    followStatus.classList.toggle("is-on", followPlayback && hasPlaybackTime);
+    followStatus.classList.toggle(
+      "is-paused",
+      !followPlayback && hasPlaybackTime
     );
+    resumeButton.hidden = followPlayback;
 
-    meta.append(cueId, document.createTextNode("·"), timestampButton);
-
-    const text = document.createElement("div");
-    text.className = "cue-text";
-    text.textContent = cue.text;
-
-    item.append(meta, text);
-    list.appendChild(item);
+    if (revealRunning) {
+      loadHint.textContent = "正在定位字幕...";
+    } else if (remaining > 0) {
+      loadHint.textContent = "下滑自动加载更多";
+    } else {
+      loadHint.textContent = "已加载全部字幕";
+    }
   }
 
-  elements.cueResult.appendChild(list);
+  function applyActiveHighlight() {
+    const nextElement =
+      activeIndex >= 0 && activeIndex < renderedCount
+        ? list.querySelector(`[data-cue-index="${activeIndex}"]`)
+        : null;
+
+    if (activeElement && activeElement !== nextElement) {
+      activeElement.classList.remove("is-active");
+      activeElement.removeAttribute("aria-current");
+    }
+
+    if (nextElement) {
+      nextElement.classList.add("is-active");
+      nextElement.setAttribute("aria-current", "true");
+    }
+
+    activeElement = nextElement;
+  }
+
+  function appendBatch(batchSize) {
+    if (renderedCount >= cues.length) {
+      return;
+    }
+
+    const end = Math.min(renderedCount + batchSize, cues.length);
+    const fragment = document.createDocumentFragment();
+
+    for (let index = renderedCount; index < end; index += 1) {
+      fragment.appendChild(createCueItem(cues[index], index));
+    }
+
+    list.appendChild(fragment);
+    renderedCount = end;
+    applyActiveHighlight();
+    updateFooter();
+  }
+
+  function scrollActiveIntoView() {
+    if (!followPlayback || activeIndex < 0) {
+      return;
+    }
+
+    if (elements.cueResult.classList.contains("is-collapsed")) {
+      return;
+    }
+
+    applyActiveHighlight();
+    if (!activeElement) {
+      return;
+    }
+
+    // 只调整字幕容器自身的 scrollTop，避免 scrollIntoView 连带外层页面跳动。
+    const containerRect = scrollArea.getBoundingClientRect();
+    const itemRect = activeElement.getBoundingClientRect();
+    const edgeGap = 8;
+
+    if (itemRect.top < containerRect.top + edgeGap) {
+      scrollArea.scrollTop -=
+        containerRect.top + edgeGap - itemRect.top;
+    } else if (itemRect.bottom > containerRect.bottom - edgeGap) {
+      scrollArea.scrollTop +=
+        itemRect.bottom - containerRect.bottom + edgeGap;
+    }
+  }
+
+  async function runRevealLoop() {
+    if (revealRunning || token !== cueRenderToken) {
+      return;
+    }
+
+    revealRunning = true;
+    updateFooter();
+
+    try {
+      while (
+        token === cueRenderToken &&
+        renderedCount <= revealTargetIndex &&
+        renderedCount < cues.length
+      ) {
+        appendBatch(CUE_BATCH_RENDER_COUNT);
+        await new Promise((resolve) => window.requestAnimationFrame(resolve));
+      }
+    } finally {
+      if (token === cueRenderToken) {
+        revealRunning = false;
+        revealTargetIndex = -1;
+        updateFooter();
+        scrollActiveIntoView();
+      }
+    }
+  }
+
+  function scheduleReveal(targetIndex) {
+    if (
+      targetIndex < 0 ||
+      targetIndex >= cues.length ||
+      targetIndex < renderedCount
+    ) {
+      return;
+    }
+
+    revealTargetIndex = Math.max(revealTargetIndex, targetIndex);
+    if (!revealRunning) {
+      window.requestAnimationFrame(runRevealLoop);
+    }
+  }
+
+  function maybeLoadMore() {
+    if (token !== cueRenderToken || revealRunning || renderedCount >= cues.length) {
+      return;
+    }
+
+    const distanceToBottom =
+      scrollArea.scrollHeight -
+      scrollArea.scrollTop -
+      scrollArea.clientHeight;
+
+    if (distanceToBottom < 180) {
+      appendBatch(CUE_BATCH_RENDER_COUNT);
+      window.requestAnimationFrame(maybeLoadMore);
+    }
+  }
+
+  function pauseFollowForUserIntent() {
+    if (!followPlayback) {
+      return;
+    }
+
+    followPlayback = false;
+    updateFooter();
+  }
+
+  function resumeFollow() {
+    followPlayback = true;
+    updateFooter();
+
+    if (activeIndex >= renderedCount) {
+      scheduleReveal(activeIndex);
+    } else {
+      window.requestAnimationFrame(scrollActiveIntoView);
+    }
+  }
+
+  collapseButton.addEventListener("click", () => {
+    const collapsed = elements.cueResult.classList.toggle("is-collapsed");
+    collapseButton.textContent = collapsed ? "展开列表" : "收起列表";
+    collapseButton.setAttribute("aria-expanded", String(!collapsed));
+
+    if (!collapsed && followPlayback) {
+      window.requestAnimationFrame(scrollActiveIntoView);
+    }
+  });
+
+  resumeButton.addEventListener("click", resumeFollow);
+
+  scrollArea.addEventListener("scroll", maybeLoadMore, { passive: true });
+  scrollArea.addEventListener("wheel", pauseFollowForUserIntent, {
+    passive: true,
+  });
+  scrollArea.addEventListener("touchmove", pauseFollowForUserIntent, {
+    passive: true,
+  });
+  scrollArea.addEventListener("pointerdown", pauseFollowForUserIntent);
+  scrollArea.addEventListener("keydown", (event) => {
+    if (
+      event.key.startsWith("Arrow") ||
+      event.key === "PageUp" ||
+      event.key === "PageDown" ||
+      event.key === "Home" ||
+      event.key === "End" ||
+      event.key === " "
+    ) {
+      pauseFollowForUserIntent();
+    }
+  });
+
+  appendBatch(CUE_INITIAL_RENDER_COUNT);
+
+  return {
+    setPlaybackTime(time, options = {}) {
+      if (!Number.isFinite(time) || cues.length === 0) {
+        return;
+      }
+
+      const externalSeek = Boolean(options.externalSeek);
+      hasPlaybackTime = true;
+
+      // 用户直接操作 B 站进度条属于明确的定位意图，应恢复自动跟随。
+      if (externalSeek) {
+        followPlayback = true;
+      }
+
+      const nextIndex = findCueIndex(cues, time);
+      const indexChanged = nextIndex !== activeIndex;
+      activeIndex = nextIndex;
+      updateFooter();
+
+      if (nextIndex < 0) {
+        return;
+      }
+
+      if (!followPlayback) {
+        if (indexChanged) {
+          applyActiveHighlight();
+        }
+        return;
+      }
+
+      if (nextIndex >= renderedCount) {
+        scheduleReveal(nextIndex);
+        return;
+      }
+
+      applyActiveHighlight();
+
+      // 正常播放时提前补充后续字幕，避免每跨过一批都等待加载。
+      if (nextIndex + 30 >= renderedCount) {
+        scheduleReveal(
+          Math.min(
+            cues.length - 1,
+            renderedCount + CUE_BATCH_RENDER_COUNT - 1
+          )
+        );
+      }
+
+      if (indexChanged || externalSeek) {
+        scrollActiveIntoView();
+      }
+    },
+
+    resumeFollow,
+  };
 }
 
 function renderNote(note) {
@@ -410,6 +797,13 @@ function renderChat() {
       bubble.classList.add("chat-bubble-error");
     }
 
+    if (message.source === "supplement") {
+      const sourceBadge = document.createElement("span");
+      sourceBadge.className = "chat-source-badge";
+      sourceBadge.textContent = "视频外补充";
+      bubble.appendChild(sourceBadge);
+    }
+
     const text = document.createElement("p");
     text.className = "chat-text";
     text.textContent = message.content;
@@ -430,6 +824,7 @@ function renderChat() {
 function resetQaConversation() {
   qaHistory = [];
   chatMessages = [];
+  qaExchanges = [];
   qaLoading = false;
   elements.qaInput.value = "";
   elements.qaInput.disabled = false;
@@ -437,6 +832,7 @@ function resetQaConversation() {
   elements.sendQaButton.textContent = "发送";
   setMessage(elements.qaMessage, "");
   renderChat();
+  updateExportAvailability();
 }
 
 function setQaLoading(loading) {
@@ -444,6 +840,21 @@ function setQaLoading(loading) {
   elements.qaInput.disabled = loading;
   elements.sendQaButton.disabled = loading;
   elements.sendQaButton.textContent = loading ? "思考中..." : "发送";
+}
+
+function resetGeneratedResults() {
+  currentNote = null;
+  currentQuiz = null;
+
+  elements.noteResult.hidden = true;
+  elements.noteResult.replaceChildren();
+  elements.quizResult.hidden = true;
+  elements.quizResult.replaceChildren();
+
+  setMessage(elements.noteMessage, "");
+  setMessage(elements.quizMessage, "");
+  setMessage(elements.exportMessage, "");
+  resetQaConversation();
 }
 
 document.addEventListener("click", (event) => {
@@ -460,143 +871,259 @@ document.addEventListener("click", (event) => {
   }
 });
 
-document.addEventListener("click", async (event) => {
-  const button = event.target.closest(".timestamp-button");
-  if (!button || button.disabled) {
+async function seekToVideoTime(seconds, timestamp, triggerElement = null) {
+  const targetSeconds = Number(seconds);
+  if (!Number.isFinite(targetSeconds) || targetSeconds < 0) {
+    showSeekToast("无效的视频时间。", "error");
     return;
   }
 
-  const seconds = Number(button.dataset.start);
-  const timestamp = button.dataset.timestamp;
-  const originalText = button.textContent;
+  // 任何时间戳跳转都代表用户明确要回到视频时间线，恢复字幕自动跟随。
+  cueController?.resumeFollow();
 
-  button.disabled = true;
-  button.textContent = "跳转中";
+  const originalText = triggerElement?.textContent || "";
+  if (triggerElement instanceof HTMLButtonElement) {
+    triggerElement.disabled = true;
+    triggerElement.textContent = "跳转中";
+  }
+
   showSeekToast(`正在跳转到 ${timestamp}...`);
 
   try {
-    await seekActiveTab(seconds);
-    showSeekToast(`已跳转到 ${timestamp}。若视频暂停，可在 B 站页面手动播放。`, "success");
+    await seekActiveTab(targetSeconds);
+    showSeekToast(
+      `已跳转到 ${timestamp}。若视频暂停，可在 B 站页面手动播放。`,
+      "success"
+    );
   } catch (error) {
     showSeekToast(error.message, "error");
   } finally {
-    button.disabled = false;
-    button.textContent = originalText;
+    if (triggerElement instanceof HTMLButtonElement) {
+      triggerElement.disabled = false;
+      triggerElement.textContent = originalText;
+    }
   }
+}
+
+document.addEventListener("click", (event) => {
+  const timestampButton = event.target.closest(".timestamp-button");
+  if (timestampButton) {
+    if (!timestampButton.disabled) {
+      void seekToVideoTime(
+        timestampButton.dataset.start,
+        timestampButton.dataset.timestamp,
+        timestampButton
+      );
+    }
+    return;
+  }
+
+  const cueItem = event.target.closest(".cue-item");
+  if (!cueItem) {
+    return;
+  }
+
+  // 用户正在选择字幕文本时，不把选择操作误判为跳转点击。
+  const selectedText = window.getSelection?.().toString().trim();
+  if (selectedText) {
+    return;
+  }
+
+  void seekToVideoTime(cueItem.dataset.start, cueItem.dataset.timestamp);
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" && event.key !== " ") {
+    return;
+  }
+
+  const cueItem = event.target.closest?.(".cue-item");
+  if (!cueItem || event.target.closest(".timestamp-button")) {
+    return;
+  }
+
+  event.preventDefault();
+  void seekToVideoTime(cueItem.dataset.start, cueItem.dataset.timestamp);
 });
 
 async function parseSubtitleRaw(raw) {
   const apiBase = await getApiBase();
 
-  setLoading(elements.parseButton, true, "解析中...");
-  setMessage(elements.parseMessage, "正在请求后端解析...", "");
+  cueController = null;
   elements.cueResult.hidden = true;
-  resetQaConversation();
+  resetGeneratedResults();
 
   try {
     const result = await parseSubtitles(apiBase, raw);
     currentSubtitleRaw = raw;
-    renderCues(result.cues);
-    setMessage(
-      elements.parseMessage,
-      `解析完成：${result.cues.length} 条有效字幕。现在可以生成笔记。`,
-      "success"
-    );
+    cueController = renderCues(result.cues);
     return result;
   } catch (error) {
     currentSubtitleRaw = null;
+    cueController = null;
     elements.cueResult.hidden = true;
-    setMessage(elements.parseMessage, error.message, "error");
     throw error;
-  } finally {
-    setLoading(elements.parseButton, false);
   }
 }
 
-async function initialize() {
-  elements.apiBase.value = await getApiBase();
+function getVideoContextKey(context) {
+  if (!context?.bvid) {
+    return "";
+  }
+  return `${context.bvid}:${Number(context.page || 1)}`;
 }
 
-elements.saveBaseButton.addEventListener("click", async () => {
-  const saved = await saveApiBase(elements.apiBase.value);
-  elements.apiBase.value = saved;
-  setMessage(elements.settingsMessage, "后端地址已保存。", "success");
+function isSameVideoContext(left, right) {
+  return (
+    Boolean(left?.bvid) &&
+    left.bvid === right?.bvid &&
+    Number(left.page || 1) === Number(right.page || 1)
+  );
+}
+
+function isCurrentVideoContext(message) {
+  return isSameVideoContext(message, currentVideoContext);
+}
+
+async function processPendingContextReload() {
+  if (subtitleLoadInFlight || !pendingContextReload) {
+    return;
+  }
+
+  const targetContext = pendingContextReload;
+  const activeContext = await getActiveBilibiliContext();
+
+  // 防抖和查询期间用户可能又切了一次，始终以浏览器当前 URL 对应的分 P 为准。
+  if (!isSameVideoContext(activeContext, targetContext)) {
+    if (activeContext && !isCurrentVideoContext(activeContext)) {
+      scheduleSubtitleReloadForContext(activeContext);
+    } else {
+      pendingContextReload = null;
+    }
+    return;
+  }
+
+  if (isCurrentVideoContext(activeContext)) {
+    pendingContextReload = null;
+    return;
+  }
+
+  pendingContextReload = null;
+  await loadSubtitleFromActiveTab({
+    loadingMessage: "检测到视频或分 P 已切换，正在读取新字幕...",
+  });
+}
+
+function scheduleSubtitleReloadForContext(nextContext) {
+  if (!nextContext?.bvid || isCurrentVideoContext(nextContext)) {
+    pendingContextReload = null;
+    return;
+  }
+
+  pendingContextReload = nextContext;
+  window.clearTimeout(contextReloadTimer);
+  contextReloadTimer = window.setTimeout(() => {
+    contextReloadTimer = null;
+    void processPendingContextReload();
+  }, 350);
+}
+
+chrome.runtime.onMessage.addListener((message) => {
+  if (message?.type !== "VIDEO_PLAYBACK_UPDATE") {
+    return;
+  }
+
+  if (message.contextChanged) {
+    scheduleSubtitleReloadForContext(message);
+  }
+
+  if (!isCurrentVideoContext(message)) {
+    return;
+  }
+
+  cueController?.setPlaybackTime(message.currentTime, {
+    externalSeek: Boolean(message.seeked),
+  });
 });
 
-elements.healthButton.addEventListener("click", async () => {
-  const apiBase = await saveApiBase(elements.apiBase.value);
-  elements.apiBase.value = apiBase;
-  setLoading(elements.healthButton, true, "检查中...");
-  setHealthPill("检查中", "muted");
+async function refreshPlaybackState() {
+  if (!currentVideoContext) {
+    return;
+  }
 
   try {
-    const result = await checkHealth(apiBase);
-    if (result.status !== "ok") {
-      throw new Error(`健康检查返回异常：${JSON.stringify(result)}`);
+    const state = await getVideoPlaybackState();
+    if (!isCurrentVideoContext(state)) {
+      return;
     }
 
-    setHealthPill("后端在线", "success");
-    setMessage(elements.settingsMessage, "FastAPI 服务连接正常。", "success");
-  } catch (error) {
-    setHealthPill("连接失败", "error");
-    setMessage(elements.settingsMessage, error.message, "error");
-  } finally {
-    setLoading(elements.healthButton, false);
+    cueController?.setPlaybackTime(state.currentTime);
+  } catch {
+    // 播放状态是增强能力；读取失败时不影响字幕、笔记和时间戳跳转。
   }
-});
+}
 
-elements.readBilibiliButton.addEventListener("click", async () => {
+async function loadSubtitleFromActiveTab({ loadingMessage } = {}) {
+  if (subtitleLoadInFlight) {
+    return;
+  }
+
+  subtitleLoadInFlight = true;
   setLoading(elements.readBilibiliButton, true, "读取中...");
-  setMessage(elements.bilibiliMessage, "正在读取当前 B 站标签页字幕...", "");
+  setMessage(
+    elements.bilibiliMessage,
+    loadingMessage || "正在读取当前 B 站标签页字幕...",
+    ""
+  );
   elements.videoMeta.hidden = true;
 
   try {
     const subtitle = await readSubtitleFromActiveTab();
     currentVideoTitle = subtitle.title;
+    currentVideoUrl = subtitle.url || null;
+    currentVideoContext = {
+      bvid: subtitle.bvid,
+      page: subtitle.page,
+    };
     renderVideoMeta(subtitle);
     setMessage(
       elements.bilibiliMessage,
       `已获取「${subtitle.language}」字幕，正在交给后端规范化...`,
+      ""
+    );
+
+    const parsed = await parseSubtitleRaw(subtitle.raw);
+    setMessage(
+      elements.bilibiliMessage,
+      `字幕读取并解析完成，共 ${parsed.cues.length} 条有效字幕。`,
       "success"
     );
 
-    await parseSubtitleRaw(subtitle.raw);
+    // 只读取播放器当前时间用于高亮定位，不会修改视频进度或播放状态。
+    void refreshPlaybackState();
   } catch (error) {
     elements.videoMeta.hidden = true;
-    setMessage(
-      elements.bilibiliMessage,
-      `${error.message} 可展开下方手动导入区域粘贴 BCC JSON。`,
-      "error"
-    );
+    setMessage(elements.bilibiliMessage, error.message, "error");
   } finally {
     setLoading(elements.readBilibiliButton, false);
-  }
-});
+    subtitleLoadInFlight = false;
 
-elements.fillSampleButton.addEventListener("click", () => {
-  elements.subtitleInput.value = SAMPLE_BCC;
-  setMessage(elements.parseMessage, "已填入内置测试字幕。", "");
-});
-
-elements.parseButton.addEventListener("click", async () => {
-  const subtitleText = elements.subtitleInput.value.trim();
-  if (!subtitleText) {
-    setMessage(elements.parseMessage, "请先粘贴 BCC 字幕 JSON。", "error");
-    return;
+    // 加载过程中如果又发生分 P 切换，继续追读最后一次切换后的字幕。
+    if (pendingContextReload) {
+      window.setTimeout(() => void processPendingContextReload(), 0);
+    }
   }
+}
 
-  try {
-    await parseSubtitleRaw(subtitleText);
-  } catch {
-    // 错误已经展示在解析消息区域。
-  }
+elements.readBilibiliButton.addEventListener("click", () => {
+  void loadSubtitleFromActiveTab();
 });
 
 elements.generateNoteButton.addEventListener("click", async () => {
   if (currentSubtitleRaw === null) {
     setMessage(
       elements.noteMessage,
-      "请先读取 B 站字幕，或粘贴并解析字幕 JSON。",
+      "请先读取当前 B 站视频字幕。",
       "error"
     );
     return;
@@ -610,6 +1137,7 @@ elements.generateNoteButton.addEventListener("click", async () => {
     ""
   );
   elements.noteResult.hidden = true;
+  currentNote = null;
 
   try {
     const note = await generateNote(
@@ -617,6 +1145,7 @@ elements.generateNoteButton.addEventListener("click", async () => {
       currentSubtitleRaw,
       currentVideoTitle
     );
+    currentNote = note;
     renderNote(note);
     setMessage(
       elements.noteMessage,
@@ -624,10 +1153,12 @@ elements.generateNoteButton.addEventListener("click", async () => {
       "success"
     );
   } catch (error) {
+    currentNote = null;
     elements.noteResult.hidden = true;
     setMessage(elements.noteMessage, error.message, "error");
   } finally {
     setLoading(elements.generateNoteButton, false);
+    updateExportAvailability();
   }
 });
 
@@ -635,7 +1166,7 @@ elements.generateQuizButton.addEventListener("click", async () => {
   if (currentSubtitleRaw === null) {
     setMessage(
       elements.quizMessage,
-      "请先读取 B 站字幕，或粘贴并解析字幕 JSON。",
+      "请先读取当前 B 站视频字幕。",
       "error"
     );
     return;
@@ -649,6 +1180,7 @@ elements.generateQuizButton.addEventListener("click", async () => {
     ""
   );
   elements.quizResult.hidden = true;
+  currentQuiz = null;
 
   try {
     const quiz = await generateQuiz(
@@ -656,6 +1188,7 @@ elements.generateQuizButton.addEventListener("click", async () => {
       currentSubtitleRaw,
       currentVideoTitle
     );
+    currentQuiz = quiz;
     renderQuiz(quiz);
 
     const count = quiz.questions?.length || 0;
@@ -673,10 +1206,12 @@ elements.generateQuizButton.addEventListener("click", async () => {
       );
     }
   } catch (error) {
+    currentQuiz = null;
     elements.quizResult.hidden = true;
     setMessage(elements.quizMessage, error.message, "error");
   } finally {
     setLoading(elements.generateQuizButton, false);
+    updateExportAvailability();
   }
 });
 
@@ -696,7 +1231,7 @@ elements.qaForm.addEventListener("submit", async (event) => {
   if (currentSubtitleRaw === null) {
     setMessage(
       elements.qaMessage,
-      "请先读取 B 站字幕，或粘贴并解析字幕 JSON。",
+      "请先读取当前 B 站视频字幕。",
       "error"
     );
     return;
@@ -720,6 +1255,7 @@ elements.qaForm.addEventListener("submit", async (event) => {
     chatMessages.push({
       role: "assistant",
       content: result.answer,
+      source: result.source,
       evidence: result.evidence,
     });
 
@@ -727,10 +1263,24 @@ elements.qaForm.addEventListener("submit", async (event) => {
     qaHistory.push({ role: "assistant", content: result.answer });
     qaHistory = qaHistory.slice(-12);
 
-    if (result.answered) {
+    qaExchanges.push({
+      question,
+      answer: result.answer,
+      answered: result.answered,
+      source: result.source,
+      evidence: result.evidence,
+    });
+
+    if (result.answered && result.source === "supplement") {
+      setMessage(
+        elements.qaMessage,
+        "视频未直接讲到，已按相关编程知识补充；该回答不附带视频时间引用。",
+        ""
+      );
+    } else if (result.answered) {
       setMessage(elements.qaMessage, "回答中的时间戳可以点击跳转。", "success");
     } else {
-      setMessage(elements.qaMessage, "后端未找到足够证据，已统一拒答。", "");
+      setMessage(elements.qaMessage, "后端未找到足够依据，已统一拒答。", "");
     }
   } catch (error) {
     chatMessages.push({
@@ -742,6 +1292,7 @@ elements.qaForm.addEventListener("submit", async (event) => {
   } finally {
     renderChat();
     setQaLoading(false);
+    updateExportAvailability();
     elements.qaInput.focus();
   }
 });
@@ -751,5 +1302,104 @@ elements.clearQaButton.addEventListener("click", () => {
   elements.qaInput.focus();
 });
 
+elements.exportMarkdownButton.addEventListener("click", async () => {
+  if (!hasExportableContent()) {
+    const message = "请先生成笔记、自测题或完成一次问答，再导出 Markdown。";
+    setMessage(elements.exportMessage, message, "error");
+    showSeekToast(message, "error");
+    updateExportAvailability();
+    return;
+  }
+
+  const hasNote = Boolean(
+    currentNote &&
+      (currentNote.title ||
+        currentNote.summary ||
+        (currentNote.sections && currentNote.sections.length > 0))
+  );
+  const hasQuiz = Boolean(currentQuiz?.questions?.length);
+  const hasQA = qaExchanges.length > 0;
+
+  const apiBase = await getApiBase();
+  setLoading(elements.exportMarkdownButton, true, "导出中...");
+  setMessage(elements.exportMessage, "正在生成 Markdown 文件...", "");
+  showSeekToast("正在生成 Markdown 文件...");
+
+  try {
+    const { blob, filename } = await exportMarkdown(apiBase, {
+      title: currentVideoTitle,
+      video_url: currentVideoUrl,
+      note: hasNote ? currentNote : null,
+      quiz: hasQuiz ? currentQuiz : null,
+      qa: hasQA ? qaExchanges : [],
+    });
+
+    const objectUrl = window.URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 1000);
+
+    const successMessage = `已导出 ${filename}。若浏览器未弹出下载，请检查下载拦截设置。`;
+    setMessage(elements.exportMessage, successMessage, "success");
+    showSeekToast(successMessage, "success");
+  } catch (error) {
+    setMessage(elements.exportMessage, error.message, "error");
+    showSeekToast(error.message, "error");
+  } finally {
+    setLoading(elements.exportMarkdownButton, false);
+    updateExportAvailability();
+  }
+});
+
+const tabButtons = Array.from(document.querySelectorAll(".tab-button[data-tab]"));
+const tabPanels = Array.from(document.querySelectorAll(".tab-panel[data-panel]"));
+
+function activateTab(tabName, { moveFocus = false } = {}) {
+  const activeButton = tabButtons.find((button) => button.dataset.tab === tabName);
+
+  tabButtons.forEach((button) => {
+    const isActive = button === activeButton;
+    button.classList.toggle("is-active", isActive);
+    button.setAttribute("aria-selected", String(isActive));
+    button.tabIndex = isActive ? 0 : -1;
+  });
+
+  tabPanels.forEach((panel) => {
+    panel.hidden = panel.dataset.panel !== tabName;
+  });
+
+  if (moveFocus && activeButton) {
+    activeButton.focus();
+  }
+}
+
+tabButtons.forEach((button, index) => {
+  button.addEventListener("click", () => {
+    activateTab(button.dataset.tab);
+  });
+
+  button.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") {
+      return;
+    }
+
+    event.preventDefault();
+    const direction = event.key === "ArrowRight" ? 1 : -1;
+    const nextIndex = (index + direction + tabButtons.length) % tabButtons.length;
+    activateTab(tabButtons[nextIndex].dataset.tab, { moveFocus: true });
+  });
+});
+
+activateTab("video");
 renderChat();
-initialize();
+updateExportAvailability();
+
+void (async function autoLoadSubtitle() {
+  if (await isActiveBilibiliVideoPage()) {
+    await loadSubtitleFromActiveTab();
+  }
+})();

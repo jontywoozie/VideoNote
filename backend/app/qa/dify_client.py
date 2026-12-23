@@ -105,11 +105,16 @@ def run_qa_workflow(
         )
 
     url = build_workflow_run_url(settings.dify_base_url)
+    context_text = (
+        build_context(context_cues)
+        if context_cues
+        else "（没有检索到直接相关的字幕片段）"
+    )
     payload = {
         "inputs": {
             "title": title or "",
             "question": question,
-            "context": build_context(context_cues),
+            "context": context_text,
             "history": build_history_text(history),
         },
         "response_mode": "blocking",

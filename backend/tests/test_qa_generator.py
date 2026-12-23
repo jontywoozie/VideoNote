@@ -2,7 +2,8 @@ import json
 import unittest
 
 from app.qa import answer_question
-from app.qa.retrieval import LexicalRetriever, tokenize
+from app.qa.prompt import build_messages
+from app.qa.retrieval import LexicalRetriever, select_qa_context, tokenize
 from app.qa.schemas import ChatMessage
 from videonote import SubtitleCue
 
@@ -52,19 +53,75 @@ class QAGeneratorTest(unittest.TestCase):
         self.assertEqual(evidence.timestamp, "00:03")
         self.assertIn("两个步骤", evidence.text)
 
-    def test_no_lexical_match_abstains_without_model(self):
-        def forbidden_completion(_messages):
-            raise AssertionError("没有检索结果时不应调用模型")
+    def test_unrelated_question_can_still_abstain(self):
+        def fake_completion(_messages):
+            return json.dumps(
+                {"answered": False, "answer": "", "cue_ids": []},
+                ensure_ascii=False,
+            )
 
         result = answer_question(
             make_cues(),
             "火星上有哪些城市？",
-            completion_func=forbidden_completion,
+            completion_func=fake_completion,
         )
 
         self.assertFalse(result.answered)
         self.assertEqual(result.answer, "视频里没有提到相关内容。")
+        self.assertEqual(result.source, "none")
         self.assertEqual(result.evidence, [])
+
+    def test_supplement_answer_without_citation_is_allowed(self):
+        def fake_completion(_messages):
+            return json.dumps(
+                {
+                    "answered": True,
+                    "answer_source": "supplement",
+                    "answer": "Python 没有 ++ 运算符，可以使用 += 1。",
+                    "cue_ids": [],
+                },
+                ensure_ascii=False,
+            )
+
+        result = answer_question(
+            make_cues(),
+            "Python 的赋值运算符有 ++ 吗？",
+            completion_func=fake_completion,
+        )
+
+        self.assertTrue(result.answered)
+        self.assertEqual(result.source, "supplement")
+        self.assertIn("++", result.answer)
+        self.assertEqual(result.evidence, [])
+
+    def test_short_video_passes_full_context(self):
+        captured_messages = []
+
+        def fake_completion(messages):
+            captured_messages.extend(messages)
+            return json.dumps(
+                {
+                    "answered": True,
+                    "answer_source": "supplement",
+                    "answer": "视频外补充答案。",
+                    "cue_ids": [],
+                },
+                ensure_ascii=False,
+            )
+
+        answer_question(
+            make_cues(),
+            "视频没有直接提到的 Python 问题？",
+            completion_func=fake_completion,
+        )
+
+        user_content = captured_messages[-1]["content"]
+        self.assertIn("今天讲一个学习方法", user_content)
+        self.assertIn("第一步是建立知识索引", user_content)
+
+    def test_select_context_returns_all_short_cues(self):
+        cues = make_cues()
+        self.assertEqual(select_qa_context(cues, "无关问题"), cues)
 
     def test_model_says_not_mentioned(self):
         def fake_completion(_messages):
@@ -82,11 +139,12 @@ class QAGeneratorTest(unittest.TestCase):
         self.assertFalse(result.answered)
         self.assertEqual(result.answer, "视频里没有提到相关内容。")
 
-    def test_answer_without_valid_citation_is_rejected(self):
+    def test_video_answer_without_valid_citation_is_rejected(self):
         def fake_completion(_messages):
             return json.dumps(
                 {
                     "answered": True,
+                    "answer_source": "video",
                     "answer": "模型编造的答案",
                     "cue_ids": ["missing"],
                 },
@@ -101,6 +159,14 @@ class QAGeneratorTest(unittest.TestCase):
 
         self.assertFalse(result.answered)
         self.assertEqual(result.answer, "视频里没有提到相关内容。")
+
+    def test_definition_questions_allow_descriptive_summary_prompt(self):
+        messages = build_messages(make_cues(), "slack是什么", [])
+
+        system_prompt = messages[0]["content"]
+        self.assertIn("不要求字幕出现百科式标准定义", system_prompt)
+        self.assertIn("视频外的通用补充", system_prompt)
+        self.assertIn('"answer_source": "video"', system_prompt)
 
     def test_history_is_passed_for_follow_up_question(self):
         captured_messages = []

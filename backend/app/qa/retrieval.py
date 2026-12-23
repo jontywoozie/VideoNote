@@ -134,3 +134,37 @@ def expand_with_neighbors(
         selected_indexes.update(range(start, end + 1))
 
     return [ordered_cue_ids[index] for index in sorted(selected_indexes)]
+
+
+def select_qa_context(
+    cues: list[SubtitleCue],
+    query: str,
+    top_k: int = 8,
+    radius: int = 1,
+    full_context_char_budget: int = 8000,
+) -> list[SubtitleCue]:
+    """选择问答上下文。
+
+    短视频直接给全量字幕，避免词面不匹配导致“整除/除法”这类问题漏召回；
+    长视频仍走 BM25-lite 和相邻字幕扩展。估算长度时预留 cue_id、时间戳和换行开销。
+    """
+    if not cues:
+        return []
+
+    estimated_context_length = sum(len(cue.text) + 24 for cue in cues)
+    if estimated_context_length <= full_context_char_budget:
+        return list(cues)
+
+    retriever = LexicalRetriever(cues)
+    hits = retriever.search(query, top_k=top_k)
+    if not hits:
+        return []
+
+    ordered_ids = [cue.id for cue in cues]
+    cue_map = {cue.id: cue for cue in cues}
+    context_ids = expand_with_neighbors(
+        [hit.cue_id for hit in hits],
+        ordered_ids,
+        radius=radius,
+    )
+    return [cue_map[cue_id] for cue_id in context_ids]

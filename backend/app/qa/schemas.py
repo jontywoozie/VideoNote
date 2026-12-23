@@ -7,6 +7,9 @@ from pydantic import BaseModel, Field
 from app.evidence import EvidenceRef
 
 
+QASource = Literal["video", "supplement", "none"]
+
+
 class ChatMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: str
@@ -29,4 +32,5 @@ class QAEvidence(EvidenceRef):
 class QAResult(BaseModel):
     answered: bool
     answer: str
+    source: QASource = "video"
     evidence: list[QAEvidence] = Field(default_factory=list)

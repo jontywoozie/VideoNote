@@ -3,9 +3,10 @@
 提供字幕解析、笔记生成、自测题生成和模型状态接口。
 """
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from openai import APIError
+from urllib.parse import quote
 
 from videonote import (
     SubtitleCue,
@@ -16,6 +17,12 @@ from videonote import (
 )
 
 from .config import settings
+from .export import (
+    ExportMarkdownRequest,
+    build_export_filename,
+    render_export_markdown,
+)
+from .export.markdown import has_export_content
 from .llm import LLMNotConfiguredError
 from .notes import GenerateNoteRequest, NoteResult, generate_note
 from .notes.generator import NoteGenerationError
@@ -61,6 +68,7 @@ def llm_status() -> dict[str, object]:
         "base_url": settings.deepseek_base_url,
         "model": settings.deepseek_model,
         "qa_provider": settings.qa_provider,
+        "qa_provider_effective": settings.effective_qa_provider,
         "dify_enabled": settings.dify_enabled,
         "dify_base_url": settings.dify_base_url,
     }
@@ -158,3 +166,27 @@ def ask_video_question(payload: QARequest) -> QAResult:
             status_code=502,
             detail=f"模型服务调用失败：{type(exc).__name__}",
         ) from exc
+
+
+@app.post("/api/export/markdown")
+def export_markdown(payload: ExportMarkdownRequest) -> Response:
+    if not has_export_content(payload):
+        raise HTTPException(
+            status_code=400,
+            detail="没有可导出的笔记、题目或问答内容。",
+        )
+
+    markdown = render_export_markdown(payload)
+    filename = build_export_filename(payload.title)
+    encoded_filename = quote(filename)
+
+    return Response(
+        content=markdown,
+        media_type="text/markdown; charset=utf-8",
+        headers={
+            "Content-Disposition": (
+                "attachment; filename=\"videonote-export.md\"; "
+                f"filename*=UTF-8''{encoded_filename}"
+            )
+        },
+    )

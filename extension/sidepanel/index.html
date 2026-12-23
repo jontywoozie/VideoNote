@@ -8,76 +8,157 @@
   </head>
   <body>
     <header class="app-header">
-      <div>
+      <div class="brand-block">
         <h1>VideoNote</h1>
-        <p class="subtitle">M2.4.3 Dify 视频问答</p>
+        <p class="subtitle">看视频，顺手留下时间笔记</p>
       </div>
-      <span id="healthPill" class="pill pill-muted">未检查</span>
+      <div class="header-actions">
+        <span id="exportControl" class="export-control" data-tip="先生成笔记、题目或完成一次问答，再导出 Markdown">
+          <button
+            id="exportMarkdownButton"
+            class="export-header-button is-disabled"
+            type="button"
+            aria-disabled="true"
+          >
+            <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M12 3v11"></path>
+              <path d="m8 10 4 4 4-4"></path>
+              <path d="M5 19h14"></path>
+            </svg>
+            <span>导出</span>
+          </button>
+        </span>
+      </div>
+      <p id="exportMessage" class="message" role="status" aria-live="polite"></p>
     </header>
 
-    <main class="content">
-      <section class="card">
-        <h2>后端地址</h2>
-        <label class="field-label" for="apiBase">FastAPI Base URL</label>
-        <div class="row">
-          <input id="apiBase" type="text" spellcheck="false" />
-          <button id="saveBaseButton" class="secondary" type="button">保存</button>
-        </div>
-        <div class="row">
-          <button id="healthButton" class="secondary" type="button">检查健康状态</button>
-        </div>
-        <p id="settingsMessage" class="message" role="status"></p>
-      </section>
+    <nav class="tabbar" role="tablist" aria-label="学习功能切换">
+      <button
+        class="tab-button is-active"
+        type="button"
+        role="tab"
+        id="tab-video"
+        data-tab="video"
+        aria-controls="panel-video"
+        aria-selected="true"
+      >
+        <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <rect x="3" y="5" width="18" height="14" rx="2"></rect>
+          <path d="M7 10h3"></path>
+          <path d="M14 10h3"></path>
+          <path d="M7 14h3"></path>
+          <path d="M13 14h4"></path>
+        </svg>
+        <span>字幕</span>
+      </button>
+      <button
+        class="tab-button"
+        type="button"
+        role="tab"
+        id="tab-note"
+        data-tab="note"
+        aria-controls="panel-note"
+        aria-selected="false"
+      >
+        <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M7 3h7l4 4v14H7z"></path>
+          <path d="M14 3v5h4"></path>
+          <path d="M9.5 12h5"></path>
+          <path d="M9.5 16h5"></path>
+        </svg>
+        <span>笔记</span>
+      </button>
+      <button
+        class="tab-button"
+        type="button"
+        role="tab"
+        id="tab-quiz"
+        data-tab="quiz"
+        aria-controls="panel-quiz"
+        aria-selected="false"
+      >
+        <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <circle cx="12" cy="12" r="9"></circle>
+          <path d="m8.5 12 2.3 2.3 4.7-5"></path>
+        </svg>
+        <span>题目</span>
+      </button>
+      <button
+        class="tab-button"
+        type="button"
+        role="tab"
+        id="tab-qa"
+        data-tab="qa"
+        aria-controls="panel-qa"
+        aria-selected="false"
+      >
+        <svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"></path>
+        </svg>
+        <span>问答</span>
+      </button>
+    </nav>
 
-      <section class="card">
+    <main class="content">
+      <section
+        class="card tab-panel"
+        id="panel-video"
+        data-panel="video"
+        role="tabpanel"
+        aria-labelledby="tab-video"
+      >
         <h2>当前 B 站视频</h2>
         <p class="hint">
-          在当前 Edge 标签页打开带 CC 或 AI 字幕的 B 站视频，并确认已登录 B 站。读取时会使用该页面的登录状态。
+          打开侧边栏时会自动读取当前 B 站视频字幕，并按视频当前播放位置定位；不会改变播放进度。若自动读取失败，可点击按钮重试。
         </p>
-        <button id="readBilibiliButton" type="button">读取当前视频字幕</button>
+        <button id="readBilibiliButton" type="button">重新读取字幕</button>
         <p id="bilibiliMessage" class="message" role="status"></p>
         <div id="videoMeta" class="meta-grid" hidden></div>
-      </section>
-
-      <section class="card">
-        <h2>手动粘贴 B 站字幕 JSON</h2>
-        <p class="hint">
-          自动读取失败、视频无字幕轨道或需要导入外部字幕文件时，可在这里粘贴 BCC JSON 兜底。
-        </p>
-        <textarea
-          id="subtitleInput"
-          rows="12"
-          placeholder='{"body":[{"from":0,"to":2,"content":"字幕内容"}]}'
-        ></textarea>
-        <div class="row wrap">
-          <button id="fillSampleButton" class="secondary" type="button">填入测试字幕</button>
-          <button id="parseButton" type="button">解析字幕</button>
-        </div>
-        <p id="parseMessage" class="message" role="status"></p>
         <div id="cueResult" class="cue-result" hidden></div>
       </section>
 
-      <section class="card">
+      <section
+        class="card tab-panel"
+        id="panel-note"
+        data-panel="note"
+        role="tabpanel"
+        aria-labelledby="tab-note"
+        hidden
+      >
         <h2>结构化笔记</h2>
         <p class="hint">
-          基于当前已读取或解析的字幕生成。模型只返回字幕引用，时间和原文由后端校验补全。
+          基于当前读取到的 B 站字幕生成。模型只返回字幕引用，时间和原文由后端校验补全。
         </p>
         <button id="generateNoteButton" type="button">生成笔记</button>
         <p id="noteMessage" class="message" role="status"></p>
         <div id="noteResult" class="note-result" hidden></div>
       </section>
 
-      <section class="card">
+      <section
+        class="card tab-panel"
+        id="panel-quiz"
+        data-panel="quiz"
+        role="tabpanel"
+        aria-labelledby="tab-quiz"
+        hidden
+      >
         <h2>自测题</h2>
         <p class="hint">
-          基于当前字幕生成选择题。作答后显示正误、解析和视频证据，也可以直接查看答案。
+          基于当前字幕生成选择题。作答后显示正误、解析和对应时间，也可以直接查看答案。
         </p>
         <button id="generateQuizButton" type="button">生成自测题</button>
         <p id="quizMessage" class="message" role="status"></p>
         <div id="quizResult" class="quiz-result" hidden></div>
       </section>
 
-      <section class="card">
+      <section
+        class="card tab-panel"
+        id="panel-qa"
+        data-panel="qa"
+        role="tabpanel"
+        aria-labelledby="tab-qa"
+        hidden
+      >
         <h2>视频问答</h2>
         <p class="hint">
           可基于当前字幕连续追问。回答由 Dify Workflow 编排生成，证据校验和拒答由后端完成。

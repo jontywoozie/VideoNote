@@ -86,3 +86,59 @@ export function askVideoQuestion(apiBase, payload) {
     body: JSON.stringify(payload),
   });
 }
+
+function parseExportFilename(disposition, fallback = "videonote-export.md") {
+  if (!disposition) {
+    return fallback;
+  }
+
+  const utf8Match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1]);
+    } catch {
+      // 编码异常时继续使用普通 filename 或默认值。
+    }
+  }
+
+  const asciiMatch = disposition.match(/filename="?([^";]+)"?/i);
+  if (asciiMatch?.[1]) {
+    return asciiMatch[1];
+  }
+
+  return fallback;
+}
+
+export async function exportMarkdown(apiBase, payload) {
+  const url = `${normalizeApiBase(apiBase)}/api/export/markdown`;
+
+  let response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  } catch (error) {
+    throw new Error(
+      `无法连接后端：${url}。请确认 FastAPI 已启动，且地址和端口正确。`
+    );
+  }
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    const detail = data?.detail;
+    throw new Error(
+      typeof detail === "string" && detail
+        ? detail
+        : `导出失败（HTTP ${response.status}）`
+    );
+  }
+
+  const blob = await response.blob();
+  const filename = parseExportFilename(
+    response.headers.get("Content-Disposition")
+  );
+
+  return { blob, filename };
+}

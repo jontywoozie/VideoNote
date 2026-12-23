@@ -10,7 +10,7 @@ from app.qa.dify_client import (
     extract_workflow_json,
     run_qa_workflow,
 )
-from app.qa.generator import answer_question
+from app.qa.generator import answer_question, request_generation
 from app.qa.schemas import ChatMessage
 from videonote import SubtitleCue
 
@@ -149,6 +149,66 @@ class DifyClientTest(unittest.TestCase):
         ):
             with self.assertRaisesRegex(DifyQAError, "invalid api key"):
                 run_qa_workflow(make_cues(), "问题？", [])
+
+
+class QAProviderSelectionTest(unittest.TestCase):
+    def test_auto_uses_python_when_dify_key_absent(self):
+        with (
+            patch.object(settings, "qa_provider", "auto"),
+            patch.object(settings, "dify_api_key", ""),
+        ):
+            self.assertEqual(settings.effective_qa_provider, "deepseek")
+
+    def test_auto_uses_dify_when_dify_key_present(self):
+        with (
+            patch.object(settings, "qa_provider", "auto"),
+            patch.object(settings, "dify_api_key", "test-key"),
+        ):
+            self.assertEqual(settings.effective_qa_provider, "dify")
+
+    def test_explicit_deepseek_ignores_dify_key(self):
+        with (
+            patch.object(settings, "qa_provider", "deepseek"),
+            patch.object(settings, "dify_api_key", "test-key"),
+        ):
+            self.assertEqual(settings.effective_qa_provider, "deepseek")
+
+    def test_explicit_dify_remains_dify_without_key(self):
+        with (
+            patch.object(settings, "qa_provider", "dify"),
+            patch.object(settings, "dify_api_key", ""),
+        ):
+            self.assertEqual(settings.effective_qa_provider, "dify")
+
+    def test_request_generation_auto_without_key_calls_python(self):
+        with (
+            patch.object(settings, "qa_provider", "auto"),
+            patch.object(settings, "dify_api_key", ""),
+            patch(
+                "app.qa.generator.request_qa_completion",
+                return_value='{"answered": false}',
+            ) as direct_completion,
+            patch("app.qa.generator.run_qa_workflow") as dify_workflow,
+        ):
+            request_generation(make_cues(), "问题？", [])
+
+        direct_completion.assert_called_once()
+        dify_workflow.assert_not_called()
+
+    def test_request_generation_explicit_dify_calls_workflow(self):
+        with (
+            patch.object(settings, "qa_provider", "dify"),
+            patch.object(settings, "dify_api_key", "test-key"),
+            patch(
+                "app.qa.generator.run_qa_workflow",
+                return_value='{"answered": false}',
+            ) as dify_workflow,
+            patch("app.qa.generator.request_qa_completion") as direct_completion,
+        ):
+            request_generation(make_cues(), "问题？", [])
+
+        dify_workflow.assert_called_once()
+        direct_completion.assert_not_called()
 
 
 class QADifyGenerationTest(unittest.TestCase):

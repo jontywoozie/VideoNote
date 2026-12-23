@@ -53,6 +53,170 @@
     return [...tracks].sort((left, right) => score(right) - score(left))[0];
   }
 
+  function getPageContext() {
+    const match = location.pathname.match(VIDEO_PATH_RE);
+    const pageParam = new URLSearchParams(location.search).get("p");
+    const page = Math.max(1, Number.parseInt(pageParam || "1", 10) || 1);
+
+    return {
+      bvid: match?.[1] || "",
+      page,
+    };
+  }
+
+  function getContextKey(context) {
+    return `${context.bvid}:${context.page}`;
+  }
+
+  let currentContextKey = getContextKey(getPageContext());
+
+  function detectContextChange(video, source) {
+    const nextContext = getPageContext();
+    const nextKey = getContextKey(nextContext);
+
+    if (!nextContext.bvid || nextKey === currentContextKey) {
+      return false;
+    }
+
+    currentContextKey = nextKey;
+    broadcastPlaybackState(video || getMainVideo(), true, {
+      contextChanged: true,
+      source,
+    });
+    return true;
+  }
+
+  function getMainVideo() {
+    const videos = Array.from(document.querySelectorAll("video"));
+    const playerContainerSelector =
+      "#bilibili-player, #bofqi, .bpx-player-container, .bilibili-player-video";
+
+    return (
+      videos.find((video) => video.closest?.(playerContainerSelector)) ||
+      videos[0] ||
+      null
+    );
+  }
+
+  function getPlaybackState() {
+    const video = getMainVideo();
+    if (!video) {
+      throw {
+        code: "VIDEO_NOT_FOUND",
+        message: "当前页面没有找到 HTML5 视频播放器。",
+      };
+    }
+
+    return {
+      ...getPageContext(),
+      currentTime: video.currentTime,
+      duration: Number.isFinite(video.duration) ? video.duration : null,
+      paused: video.paused,
+    };
+  }
+
+  let lastPlaybackBroadcastAt = 0;
+
+  function broadcastPlaybackState(video, force = false, extra = {}) {
+    if (!video || !chrome.runtime?.id) {
+      return;
+    }
+
+    const now = Date.now();
+    if (!force && now - lastPlaybackBroadcastAt < 180) {
+      return;
+    }
+    lastPlaybackBroadcastAt = now;
+
+    const payload = {
+      type: "VIDEO_PLAYBACK_UPDATE",
+      ...getPageContext(),
+      currentTime: video.currentTime,
+      duration: Number.isFinite(video.duration) ? video.duration : null,
+      paused: video.paused,
+      ...extra,
+    };
+
+    try {
+      chrome.runtime.sendMessage(payload, () => {
+        // 侧边栏未打开时没有接收方，lastError 属于预期情况。
+        void chrome.runtime.lastError;
+      });
+    } catch {
+      // 扩展重载后旧内容脚本的 runtime 上下文可能失效，忽略本次广播。
+    }
+  }
+
+  let playbackTrackerInstalled = false;
+
+  function installPlaybackTracker() {
+    if (playbackTrackerInstalled) {
+      return;
+    }
+    playbackTrackerInstalled = true;
+
+    const handlePlaybackEvent = (event) => {
+      const video = event.target;
+      if (!(video instanceof HTMLVideoElement) || video !== getMainVideo()) {
+        return;
+      }
+
+      if (detectContextChange(video, event.type)) {
+        return;
+      }
+
+      const isSeek = event.type === "seeked" || event.type === "seeking";
+      broadcastPlaybackState(
+        video,
+        isSeek || event.type === "play",
+        isSeek ? { seeked: true } : {}
+      );
+    };
+
+    for (const eventName of [
+      "timeupdate",
+      "seeking",
+      "seeked",
+      "play",
+      "pause",
+      "loadedmetadata",
+    ]) {
+      document.addEventListener(eventName, handlePlaybackEvent, true);
+    }
+  }
+
+  installPlaybackTracker();
+
+  let navigationTrackerInstalled = false;
+
+  function installNavigationTracker() {
+    if (navigationTrackerInstalled) {
+      return;
+    }
+    navigationTrackerInstalled = true;
+
+    const notifyNavigation = () => {
+      detectContextChange(getMainVideo(), "navigation");
+    };
+
+    for (const methodName of ["pushState", "replaceState"]) {
+      const originalMethod = window.history[methodName];
+      if (typeof originalMethod !== "function") {
+        continue;
+      }
+
+      window.history[methodName] = function (...args) {
+        const result = originalMethod.apply(this, args);
+        window.setTimeout(notifyNavigation, 0);
+        return result;
+      };
+    }
+
+    window.addEventListener("popstate", notifyNavigation);
+  }
+
+  installNavigationTracker();
+
   async function fetchJson(url) {
     let response;
     try {
@@ -261,8 +425,8 @@
         code: "NO_SUBTITLE_TRACK",
         loggedIn,
         message: loggedIn
-          ? "接口没有返回字幕轨道。该视频可能没有 CC/AI 字幕，或 B 站风控暂时限制了字幕接口；也可以继续手动导入 BCC JSON。"
-          : "当前浏览器未登录 B 站，或登录态未生效。请先在 Edge 的 B 站页面登录并手动打开一次字幕，也可以继续手动导入 BCC JSON。",
+          ? "接口没有返回字幕轨道。该视频可能没有 CC/AI 字幕，或 B 站风控暂时限制了字幕接口；可稍后点击“重新读取字幕”重试。"
+          : "当前浏览器未登录 B 站，或登录态未生效。请先在 B 站页面登录，并在播放器中手动打开一次字幕后点击“重新读取字幕”。",
         context: {
           bvid,
           cid: videoContext.cid,
@@ -299,6 +463,11 @@
       };
     }
 
+    const videoUrl = new URL(`/video/${bvid}`, location.origin);
+    if (videoContext.page > 1) {
+      videoUrl.searchParams.set("p", String(videoContext.page));
+    }
+
     return {
       ok: true,
       data: {
@@ -306,6 +475,7 @@
         bvid,
         cid: videoContext.cid,
         page: videoContext.page,
+        url: videoUrl.toString(),
         title: videoContext.title,
         language: selectedTrack.lan_doc || selectedTrack.lan || "未知语言",
         languageCode: selectedTrack.lan || "",
@@ -350,7 +520,7 @@
       };
     }
 
-    const video = document.querySelector("video");
+    const video = getMainVideo();
     if (!video) {
       throw {
         code: "VIDEO_NOT_FOUND",
@@ -375,6 +545,8 @@
       playPromise.catch(() => {});
     }
 
+    broadcastPlaybackState(video, true, { seeked: true });
+
     return {
       requestedTime,
       currentTime: video.currentTime,
@@ -397,6 +569,19 @@
 
       // 异步 sendResponse 必须返回 true，让消息通道保持打开。
       return true;
+    }
+
+    if (message?.type === "GET_VIDEO_PLAYBACK") {
+      try {
+        sendResponse({ ok: true, data: getPlaybackState() });
+      } catch (error) {
+        sendResponse({
+          ok: false,
+          code: error.code || "PLAYBACK_STATE_FAILED",
+          message: error.message || "读取播放状态失败。",
+        });
+      }
+      return false;
     }
 
     if (message?.type === "SEEK_VIDEO") {

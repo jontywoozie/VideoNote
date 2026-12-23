@@ -39,6 +39,7 @@ class QAApiTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertTrue(data["answered"])
+        self.assertEqual(data["source"], "video")
         self.assertEqual(data["evidence"][0]["cue_id"], "c0001")
 
     def test_ask_empty_question_returns_422(self):

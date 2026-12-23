@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import Literal
 
 from pydantic import BaseModel, ValidationError
 
@@ -14,7 +15,7 @@ from videonote import SubtitleCue, format_timestamp
 
 from .dify_client import run_qa_workflow
 from .prompt import build_messages
-from .retrieval import LexicalRetriever, expand_with_neighbors
+from .retrieval import select_qa_context
 from .schemas import ChatMessage, QAEvidence, QAResult
 
 
@@ -33,12 +34,18 @@ QAContextGenerator = Callable[
 
 class QALLMResult(BaseModel):
     answered: bool
+    answer_source: Literal["video", "supplement"] = "video"
     answer: str = ""
     cue_ids: list[str] = []
 
 
 def abstain_result() -> QAResult:
-    return QAResult(answered=False, answer=NOT_MENTIONED_ANSWER, evidence=[])
+    return QAResult(
+        answered=False,
+        answer=NOT_MENTIONED_ANSWER,
+        source="none",
+        evidence=[],
+    )
 
 
 def parse_qa_json(content: str) -> QALLMResult:
@@ -85,8 +92,8 @@ def request_generation(
     history: list[ChatMessage],
     title: str | None = None,
 ) -> str:
-    """按配置选择 Dify Workflow 或直接调用 DeepSeek。"""
-    if settings.qa_provider == "dify":
+    """按配置选择 Dify Workflow 或 Python 后端直连模型。"""
+    if settings.effective_qa_provider == "dify":
         return run_qa_workflow(context_cues, question, history, title)
 
     messages = build_messages(context_cues, question, history, title)
@@ -111,7 +118,6 @@ def answer_question(
 
     history = history or []
     cue_map = {cue.id: cue for cue in cues}
-    ordered_ids = [cue.id for cue in cues]
 
     # 追问中常有“它/刚才那个”等指代。词项检索时带上最近的用户问题，
     # 让“第二个方法”这类省略表达能召回上一轮提到的内容。
@@ -120,15 +126,13 @@ def answer_question(
     ][-2:]
     retrieval_query = " ".join([question, *previous_user_questions])
 
-    retriever = LexicalRetriever(cues)
-    hits = retriever.search(retrieval_query, top_k=top_k)
-
-    if not hits:
-        return abstain_result()
-
-    hit_ids = [hit.cue_id for hit in hits]
-    context_ids = expand_with_neighbors(hit_ids, ordered_ids, radius=1)
-    context_cues = [cue_map[cue_id] for cue_id in context_ids]
+    # 短视频直接使用全量字幕；长视频才走词项检索和相邻上下文扩展。
+    # 即使长视频没有词面命中，也允许模型在“视频外补充”模式下回答相关编程常识。
+    context_cues = select_qa_context(
+        cues,
+        retrieval_query,
+        top_k=top_k,
+    )
 
     if completion_func is not None:
         # 保留消息级注入点，方便不依赖 Dify 的单元测试。
@@ -143,13 +147,26 @@ def answer_question(
     answer_text = raw_result.answer.strip()
     valid_ids = valid_sorted_cue_ids(raw_result.cue_ids, cue_map)
 
-    # 模型即使声称 answered=true，只要没有答案文本或真实引用，也统一拒答，
-    # 避免返回无法追溯、可能来自模型常识的内容。
-    if not raw_result.answered or not answer_text or not valid_ids:
+    if not raw_result.answered or not answer_text:
         return abstain_result()
 
-    return QAResult(
-        answered=True,
-        answer=answer_text,
-        evidence=build_qa_evidence(valid_ids, cue_map),
-    )
+    # 有真实字幕引用时按视频内答案返回；引用由后端校验，模型不能伪造时间。
+    if valid_ids:
+        return QAResult(
+            answered=True,
+            answer=answer_text,
+            source="video",
+            evidence=build_qa_evidence(valid_ids, cue_map),
+        )
+
+    # 没有有效引用时，只接受模型明确标记的视频外补充答案。
+    # 标记为 video 却没有合法 cue_ids，仍视为不可追溯并拒答。
+    if raw_result.answer_source == "supplement":
+        return QAResult(
+            answered=True,
+            answer=answer_text,
+            source="supplement",
+            evidence=[],
+        )
+
+    return abstain_result()
