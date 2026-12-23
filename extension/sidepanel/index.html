@@ -10,7 +10,7 @@
     <header class="app-header">
       <div>
         <h1>VideoNote</h1>
-        <p class="subtitle">M2.4.2 自测题</p>
+        <p class="subtitle">M2.4.3 Dify 视频问答</p>
       </div>
       <span id="healthPill" class="pill pill-muted">未检查</span>
     </header>
@@ -75,6 +75,29 @@
         <button id="generateQuizButton" type="button">生成自测题</button>
         <p id="quizMessage" class="message" role="status"></p>
         <div id="quizResult" class="quiz-result" hidden></div>
+      </section>
+
+      <section class="card">
+        <h2>视频问答</h2>
+        <p class="hint">
+          可基于当前字幕连续追问。回答由 Dify Workflow 编排生成，证据校验和拒答由后端完成。
+        </p>
+        <div id="chatMessages" class="chat-messages" aria-live="polite"></div>
+        <form id="qaForm" class="chat-input-row">
+          <input
+            id="qaInput"
+            type="text"
+            placeholder="例如：这个方法分为哪几步？"
+            autocomplete="off"
+          />
+          <button id="sendQaButton" type="submit">发送</button>
+        </form>
+        <div class="row">
+          <button id="clearQaButton" class="secondary chat-clear-button" type="button">
+            清空对话
+          </button>
+        </div>
+        <p id="qaMessage" class="message" role="status"></p>
       </section>
     </main>
 

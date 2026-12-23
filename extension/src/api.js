@@ -79,3 +79,10 @@ export function generateQuiz(apiBase, rawSubtitle, title) {
     }),
   });
 }
+
+export function askVideoQuestion(apiBase, payload) {
+  return requestJson(apiBase, "/api/qa/ask", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}

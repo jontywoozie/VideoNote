@@ -2,7 +2,7 @@
 
 VideoNote 第一版后端。
 
-当前进度：**M1.4 视频内追问**。已支持字幕解析、结构化笔记、自测题、带字幕引用的问答和证据不足拒答。
+当前进度：**M2.4.3 Dify 视频问答**。已支持字幕解析、结构化笔记、自测题、带字幕引用的多轮问答和证据不足拒答；问答生成可切换为 Dify Workflow 编排。
 
 ## 1. 创建虚拟环境并安装依赖
 
@@ -21,15 +21,23 @@ python -m venv .venv
 Copy-Item .env.example .env
 ```
 
-在 `.env` 中填写：
+在 `.env` 中填写 DeepSeek 配置；如果使用 M2.4.3 的 Dify 问答，还需要填写 Dify 配置：
 
 ```env
 DEEPSEEK_API_KEY=你的 Key
 DEEPSEEK_BASE_URL=https://api.deepseek.com
 DEEPSEEK_MODEL=deepseek-flash
+
+QA_PROVIDER=dify
+DIFY_BASE_URL=https://api.dify.ai
+DIFY_API_KEY=你的 Dify Workflow API Key
+DIFY_QA_TIMEOUT_SECONDS=90
+DIFY_USER=videonote-local
 ```
 
 `.env` 已被 `.gitignore` 忽略，不要把真实 Key 提交到 Git 或发到聊天中。
+
+Dify Workflow 的节点、变量、Prompt 和输出映射步骤见 [`DIFY_QA.md`](./DIFY_QA.md)。
 
 检查连通性：
 
@@ -43,7 +51,7 @@ DEEPSEEK_MODEL=deepseek-flash
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-当前共 38 个测试，覆盖字幕解析、API、模型状态、笔记生成、题目校验、词项检索、多轮追问、拒答和时间补全。测试中的模型调用均为假函数，不会真实消耗 Token。
+当前共 44 个测试，覆盖字幕解析、API、模型状态、笔记生成、题目校验、词项检索、多轮追问、Dify Workflow 请求适配、拒答和时间补全。测试中的模型与 HTTP 调用均为 Mock，不会真实消耗 Token。
 
 ## 4. 启动服务
 
@@ -117,6 +125,7 @@ DEEPSEEK_MODEL=deepseek-flash
 ```json
 {
   "raw": {"body": []},
+  "title": "示例视频",
   "question": "这个方法分为几步？",
   "history": [
     {"role": "user", "content": "刚才说的方法是什么？"},
@@ -137,9 +146,11 @@ DEEPSEEK_MODEL=deepseek-flash
 
 当前检索是无外部依赖的中文二元组 + BM25-lite；多轮指代通过最近用户问题辅助检索，对话历史由请求方携带，后端暂不保存会话。
 
+`QA_PROVIDER=dify` 时，检索后的字幕上下文、问题、历史和标题会作为输入传给 Dify Workflow；Dify 只负责模型 Prompt 编排，返回的 `cue_ids` 仍由后端校验。设为 `deepseek` 时继续使用后端内置 Prompt 直接调用 DeepSeek。
+
 ## 6. 命令行真实生成
 
-会真实调用 DeepSeek 并消耗少量 Token：
+笔记和题目会真实调用 DeepSeek；问答命令遵循 `QA_PROVIDER`，使用 Dify 时会调用对应 Workflow：
 
 生成笔记：
 

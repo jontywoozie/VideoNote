@@ -1,4 +1,5 @@
 import {
+  askVideoQuestion,
   checkHealth,
   generateNote,
   generateQuiz,
@@ -34,12 +35,22 @@ const elements = {
   quizMessage: document.querySelector("#quizMessage"),
   quizResult: document.querySelector("#quizResult"),
 
+  qaForm: document.querySelector("#qaForm"),
+  qaInput: document.querySelector("#qaInput"),
+  sendQaButton: document.querySelector("#sendQaButton"),
+  clearQaButton: document.querySelector("#clearQaButton"),
+  chatMessages: document.querySelector("#chatMessages"),
+  qaMessage: document.querySelector("#qaMessage"),
+
   seekToast: document.querySelector("#seekToast"),
 };
 
 let currentSubtitleRaw = null;
 let currentVideoTitle = null;
 let toastTimer = null;
+let qaHistory = [];
+let chatMessages = [];
+let qaLoading = false;
 
 function setMessage(element, text, type = "") {
   element.textContent = text;
@@ -378,6 +389,63 @@ function renderQuiz(quiz) {
   });
 }
 
+function renderChat() {
+  elements.chatMessages.replaceChildren();
+
+  if (chatMessages.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "chat-empty";
+    empty.textContent = "读取字幕后，可在这里针对视频内容连续提问。";
+    elements.chatMessages.appendChild(empty);
+    return;
+  }
+
+  for (const message of chatMessages) {
+    const wrapper = document.createElement("div");
+    wrapper.className = `chat-message chat-message-${message.role}`;
+
+    const bubble = document.createElement("div");
+    bubble.className = "chat-bubble";
+    if (message.error) {
+      bubble.classList.add("chat-bubble-error");
+    }
+
+    const text = document.createElement("p");
+    text.className = "chat-text";
+    text.textContent = message.content;
+    bubble.appendChild(text);
+
+    const evidenceRow = renderEvidence(message.evidence);
+    if (evidenceRow) {
+      bubble.appendChild(evidenceRow);
+    }
+
+    wrapper.appendChild(bubble);
+    elements.chatMessages.appendChild(wrapper);
+  }
+
+  elements.chatMessages.scrollTop = elements.chatMessages.scrollHeight;
+}
+
+function resetQaConversation() {
+  qaHistory = [];
+  chatMessages = [];
+  qaLoading = false;
+  elements.qaInput.value = "";
+  elements.qaInput.disabled = false;
+  elements.sendQaButton.disabled = false;
+  elements.sendQaButton.textContent = "发送";
+  setMessage(elements.qaMessage, "");
+  renderChat();
+}
+
+function setQaLoading(loading) {
+  qaLoading = loading;
+  elements.qaInput.disabled = loading;
+  elements.sendQaButton.disabled = loading;
+  elements.sendQaButton.textContent = loading ? "思考中..." : "发送";
+}
+
 document.addEventListener("click", (event) => {
   const quizOption = event.target.closest(".quiz-option");
   if (quizOption && !quizOption.disabled) {
@@ -423,6 +491,7 @@ async function parseSubtitleRaw(raw) {
   setLoading(elements.parseButton, true, "解析中...");
   setMessage(elements.parseMessage, "正在请求后端解析...", "");
   elements.cueResult.hidden = true;
+  resetQaConversation();
 
   try {
     const result = await parseSubtitles(apiBase, raw);
@@ -611,4 +680,76 @@ elements.generateQuizButton.addEventListener("click", async () => {
   }
 });
 
+elements.qaForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+
+  if (qaLoading) {
+    return;
+  }
+
+  const question = elements.qaInput.value.trim();
+  if (!question) {
+    setMessage(elements.qaMessage, "请输入要询问的问题。", "error");
+    return;
+  }
+
+  if (currentSubtitleRaw === null) {
+    setMessage(
+      elements.qaMessage,
+      "请先读取 B 站字幕，或粘贴并解析字幕 JSON。",
+      "error"
+    );
+    return;
+  }
+
+  setMessage(elements.qaMessage, "");
+  chatMessages.push({ role: "user", content: question });
+  renderChat();
+  elements.qaInput.value = "";
+  setQaLoading(true);
+
+  try {
+    const apiBase = await getApiBase();
+    const result = await askVideoQuestion(apiBase, {
+      raw: currentSubtitleRaw,
+      question,
+      title: currentVideoTitle,
+      history: qaHistory,
+    });
+
+    chatMessages.push({
+      role: "assistant",
+      content: result.answer,
+      evidence: result.evidence,
+    });
+
+    qaHistory.push({ role: "user", content: question });
+    qaHistory.push({ role: "assistant", content: result.answer });
+    qaHistory = qaHistory.slice(-12);
+
+    if (result.answered) {
+      setMessage(elements.qaMessage, "回答中的时间戳可以点击跳转。", "success");
+    } else {
+      setMessage(elements.qaMessage, "后端未找到足够证据，已统一拒答。", "");
+    }
+  } catch (error) {
+    chatMessages.push({
+      role: "assistant",
+      content: `请求失败：${error.message}`,
+      error: true,
+    });
+    setMessage(elements.qaMessage, error.message, "error");
+  } finally {
+    renderChat();
+    setQaLoading(false);
+    elements.qaInput.focus();
+  }
+});
+
+elements.clearQaButton.addEventListener("click", () => {
+  resetQaConversation();
+  elements.qaInput.focus();
+});
+
+renderChat();
 initialize();

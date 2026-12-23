@@ -32,10 +32,21 @@ def build_context(cues: list[SubtitleCue]) -> str:
     )
 
 
+def build_history_text(history: list[ChatMessage], limit: int = 6) -> str:
+    """把最近对话整理成 Dify 输入变量使用的纯文本。"""
+    role_names = {"user": "用户", "assistant": "助手"}
+    lines = [
+        f"{role_names[message.role]}：{message.content}"
+        for message in history[-limit:]
+    ]
+    return "\n".join(lines)
+
+
 def build_messages(
     context_cues: list[SubtitleCue],
     question: str,
     history: list[ChatMessage],
+    title: str | None = None,
 ) -> list[dict[str, str]]:
     messages: list[dict[str, str]] = [{"role": "system", "content": SYSTEM_PROMPT}]
 
@@ -43,10 +54,12 @@ def build_messages(
     for message in history[-6:]:
         messages.append({"role": message.role, "content": message.content})
 
+    title_line = f"视频标题：{title}\n" if title else ""
     messages.append(
         {
             "role": "user",
             "content": (
+                f"{title_line}"
                 "以下是检索到的视频字幕片段：\n"
                 f"{build_context(context_cues)}\n\n"
                 f"本轮问题：{question}\n\n"

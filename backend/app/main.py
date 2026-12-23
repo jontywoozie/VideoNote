@@ -19,7 +19,14 @@ from .config import settings
 from .llm import LLMNotConfiguredError
 from .notes import GenerateNoteRequest, NoteResult, generate_note
 from .notes.generator import NoteGenerationError
-from .qa import QAGenerationError, QARequest, QAResult, answer_question
+from .qa import (
+    DifyNotConfiguredError,
+    DifyQAError,
+    QAGenerationError,
+    QARequest,
+    QAResult,
+    answer_question,
+)
 from .quiz import QuizGenerationError, QuizResult, generate_quiz
 from .schemas import CueOut, ParseSubtitleRequest, ParseSubtitleResponse
 
@@ -53,6 +60,9 @@ def llm_status() -> dict[str, object]:
         "enabled": settings.llm_enabled,
         "base_url": settings.deepseek_base_url,
         "model": settings.deepseek_model,
+        "qa_provider": settings.qa_provider,
+        "dify_enabled": settings.dify_enabled,
+        "dify_base_url": settings.dify_base_url,
     }
 
 
@@ -137,10 +147,11 @@ def ask_video_question(payload: QARequest) -> QAResult:
             cues,
             question=payload.question,
             history=payload.history,
+            title=payload.title,
         )
-    except LLMNotConfiguredError as exc:
+    except (LLMNotConfiguredError, DifyNotConfiguredError) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except QAGenerationError as exc:
+    except (QAGenerationError, DifyQAError) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except APIError as exc:
         raise HTTPException(
