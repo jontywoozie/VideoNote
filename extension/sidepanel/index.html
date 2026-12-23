@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VideoNote</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <div>
+        <h1>VideoNote</h1>
+        <p class="subtitle">M2.1 扩展与后端连通验证</p>
+      </div>
+      <span id="healthPill" class="pill pill-muted">未检查</span>
+    </header>
+
+    <main class="content">
+      <section class="card">
+        <h2>后端地址</h2>
+        <label class="field-label" for="apiBase">FastAPI Base URL</label>
+        <div class="row">
+          <input id="apiBase" type="text" spellcheck="false" />
+          <button id="saveBaseButton" class="secondary" type="button">保存</button>
+        </div>
+        <div class="row">
+          <button id="healthButton" class="secondary" type="button">检查健康状态</button>
+        </div>
+        <p id="settingsMessage" class="message" role="status"></p>
+      </section>
+
+      <section class="card">
+        <h2>手动粘贴 B 站字幕 JSON</h2>
+        <p class="hint">
+          M2.1 先验证扩展到后端的解析链路；自动读取当前视频字幕将在 M2.2 接入。
+        </p>
+        <textarea
+          id="subtitleInput"
+          rows="12"
+          placeholder='{"body":[{"from":0,"to":2,"content":"字幕内容"}]}'
+        ></textarea>
+        <div class="row wrap">
+          <button id="fillSampleButton" class="secondary" type="button">填入测试字幕</button>
+          <button id="parseButton" type="button">解析字幕</button>
+        </div>
+        <p id="parseMessage" class="message" role="status"></p>
+        <div id="cueResult" class="cue-result" hidden></div>
+      </section>
+    </main>
+
+    <script type="module" src="sidepanel.js"></script>
+  </body>
+</html>
