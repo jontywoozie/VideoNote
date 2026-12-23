@@ -4,7 +4,7 @@ import {
   parseSubtitles,
   saveApiBase,
 } from "../src/api.js";
-import { readSubtitleFromActiveTab } from "../src/bilibili-tab.js";
+import { readSubtitleFromActiveTab, seekActiveTab } from "../src/bilibili-tab.js";
 import { SAMPLE_BCC } from "../src/sample-bcc.js";
 
 const elements = {
@@ -22,6 +22,7 @@ const elements = {
   fillSampleButton: document.querySelector("#fillSampleButton"),
   parseButton: document.querySelector("#parseButton"),
   parseMessage: document.querySelector("#parseMessage"),
+  seekMessage: document.querySelector("#seekMessage"),
   cueResult: document.querySelector("#cueResult"),
 };
 
@@ -90,7 +91,19 @@ function renderCues(cues) {
 
     const meta = document.createElement("span");
     meta.className = "cue-meta";
-    meta.textContent = `${cue.id} · ${cue.timestamp}`;
+
+    const cueId = document.createElement("span");
+    cueId.textContent = cue.id;
+
+    const timestampButton = document.createElement("button");
+    timestampButton.type = "button";
+    timestampButton.className = "timestamp-button";
+    timestampButton.dataset.start = String(cue.start);
+    timestampButton.dataset.timestamp = cue.timestamp;
+    timestampButton.textContent = cue.timestamp;
+    timestampButton.title = `跳转到 ${cue.timestamp}`;
+
+    meta.append(cueId, document.createTextNode("·"), timestampButton);
 
     const text = document.createElement("div");
     text.className = "cue-text";
@@ -103,11 +116,41 @@ function renderCues(cues) {
   elements.cueResult.appendChild(list);
 }
 
+elements.cueResult.addEventListener("click", async (event) => {
+  const button = event.target.closest(".timestamp-button");
+  if (!button || button.disabled) {
+    return;
+  }
+
+  const seconds = Number(button.dataset.start);
+  const timestamp = button.dataset.timestamp;
+  const originalText = button.textContent;
+
+  button.disabled = true;
+  button.textContent = "跳转中";
+  setMessage(elements.seekMessage, `正在跳转到 ${timestamp}...`, "");
+
+  try {
+    await seekActiveTab(seconds);
+    setMessage(
+      elements.seekMessage,
+      `已发送跳转指令：${timestamp}。如果视频暂停，可在 B 站页面手动播放。`,
+      "success"
+    );
+  } catch (error) {
+    setMessage(elements.seekMessage, error.message, "error");
+  } finally {
+    button.disabled = false;
+    button.textContent = originalText;
+  }
+});
+
 async function parseSubtitleRaw(raw) {
   const apiBase = await getApiBase();
 
   setLoading(elements.parseButton, true, "解析中...");
   setMessage(elements.parseMessage, "正在请求后端解析...", "");
+  setMessage(elements.seekMessage, "", "");
   elements.cueResult.hidden = true;
 
   try {

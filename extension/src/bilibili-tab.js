@@ -37,29 +37,40 @@ async function ensureContentScript(tabId) {
   }
 }
 
-export async function readSubtitleFromActiveTab() {
+async function sendToBilibiliTab(message, unavailableMessage) {
   const tab = await getActiveTab();
   await ensureContentScript(tab.id);
 
   let response;
   try {
-    response = await chrome.tabs.sendMessage(tab.id, {
-      type: "GET_BILIBILI_SUBTITLE",
-    });
+    response = await chrome.tabs.sendMessage(tab.id, message);
   } catch {
-    throw new Error("B 站页面没有响应。请刷新视频页，等待页面加载完成后重试。");
+    throw new Error(unavailableMessage);
   }
 
   if (!response) {
-    throw new Error("没有收到 B 站字幕读取结果，请刷新视频页后重试。");
+    throw new Error(unavailableMessage);
   }
 
   if (!response.ok) {
-    const error = new Error(response.message || "读取 B 站字幕失败。");
+    const error = new Error(response.message || "B 站页面操作失败。");
     error.code = response.code;
-    error.context = response.context;
     throw error;
   }
 
   return response.data;
+}
+
+export function readSubtitleFromActiveTab() {
+  return sendToBilibiliTab(
+    { type: "GET_BILIBILI_SUBTITLE" },
+    "B 站页面没有响应。请刷新视频页，等待页面加载完成后重试。"
+  );
+}
+
+export function seekActiveTab(seconds) {
+  return sendToBilibiliTab(
+    { type: "SEEK_VIDEO", seconds },
+    "无法连接 B 站播放器。请刷新视频页，等待播放器加载完成后重试。"
+  );
 }

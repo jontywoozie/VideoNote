@@ -316,22 +316,103 @@
     };
   }
 
-  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-    if (message?.type !== "GET_BILIBILI_SUBTITLE") {
-      return false;
+  function waitForVideoMetadata(video) {
+    if (Number.isFinite(video.duration) || video.readyState >= 1) {
+      return Promise.resolve();
     }
 
-    extractCurrentVideoSubtitle()
-      .then(sendResponse)
-      .catch((error) => {
-        sendResponse({
-          ok: false,
-          code: "UNKNOWN_CONTENT_ERROR",
-          message: error?.message || "内容脚本发生未知错误。",
-        });
-      });
+    return new Promise((resolve, reject) => {
+      const timeoutId = window.setTimeout(() => {
+        cleanup();
+        reject(new Error("等待视频元数据超时。"));
+      }, 3000);
 
-    // 异步 sendResponse 必须返回 true，让消息通道保持打开。
-    return true;
+      function cleanup() {
+        window.clearTimeout(timeoutId);
+        video.removeEventListener("loadedmetadata", handleLoaded);
+      }
+
+      function handleLoaded() {
+        cleanup();
+        resolve();
+      }
+
+      video.addEventListener("loadedmetadata", handleLoaded, { once: true });
+    });
+  }
+
+  async function seekVideo(seconds) {
+    const requestedTime = Number(seconds);
+    if (!Number.isFinite(requestedTime) || requestedTime < 0) {
+      throw {
+        code: "INVALID_SEEK_TIME",
+        message: "跳转时间必须是不小于 0 的数字。",
+      };
+    }
+
+    const video = document.querySelector("video");
+    if (!video) {
+      throw {
+        code: "VIDEO_NOT_FOUND",
+        message: "当前页面没有找到 HTML5 视频播放器。",
+      };
+    }
+
+    await waitForVideoMetadata(video);
+
+    const duration = Number.isFinite(video.duration) ? video.duration : null;
+    const targetTime = duration
+      ? Math.min(requestedTime, Math.max(0, duration - 0.05))
+      : requestedTime;
+
+    // 设置 currentTime 后，B站自定义播放器通常会同步进度条和字幕。
+    video.currentTime = targetTime;
+
+    // 侧边栏点击经过消息传递后不一定仍保留页面播放手势，
+    // 因此自动播放可能被浏览器拦截；跳转本身已经完成，用户可手动点播放。
+    const playPromise = video.play?.();
+    if (playPromise && typeof playPromise.catch === "function") {
+      playPromise.catch(() => {});
+    }
+
+    return {
+      requestedTime,
+      currentTime: video.currentTime,
+      duration,
+      paused: video.paused,
+    };
+  }
+
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (message?.type === "GET_BILIBILI_SUBTITLE") {
+      extractCurrentVideoSubtitle()
+        .then(sendResponse)
+        .catch((error) => {
+          sendResponse({
+            ok: false,
+            code: error.code || "UNKNOWN_CONTENT_ERROR",
+            message: error.message || "内容脚本发生未知错误。",
+          });
+        });
+
+      // 异步 sendResponse 必须返回 true，让消息通道保持打开。
+      return true;
+    }
+
+    if (message?.type === "SEEK_VIDEO") {
+      seekVideo(message.seconds)
+        .then((data) => sendResponse({ ok: true, data }))
+        .catch((error) => {
+          sendResponse({
+            ok: false,
+            code: error.code || "SEEK_FAILED",
+            message: error.message || "视频跳转失败。",
+          });
+        });
+
+      return true;
+    }
+
+    return false;
   });
 })();

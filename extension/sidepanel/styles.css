@@ -229,11 +229,32 @@ button:disabled {
 }
 
 .cue-meta {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin-bottom: 3px;
   color: #4f46e5;
   font-size: 11px;
   font-weight: 700;
+}
+
+.timestamp-button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #4f46e5;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.timestamp-button:hover {
+  text-decoration: underline;
+}
+
+.timestamp-button:disabled {
+  color: #98a2b3;
+  cursor: wait;
 }
 
 .cue-text {
