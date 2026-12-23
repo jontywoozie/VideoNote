@@ -29,6 +29,18 @@ class DifyNotConfiguredError(DifyQAError):
 OUTPUT_KEYS = ("qa_json", "result", "answer", "output", "text")
 
 
+def build_workflow_run_url(base_url: str) -> str:
+    """兼容 Dify 根地址和 API 基础地址。
+
+    允许配置成 ``http://localhost`` 或 ``http://localhost/v1``；
+    两种形式最终都指向 ``/v1/workflows/run``。
+    """
+    base = base_url.rstrip("/")
+    if base.endswith("/v1"):
+        return f"{base}/workflows/run"
+    return f"{base}/v1/workflows/run"
+
+
 def _error_message_from_body(body: Any) -> str:
     if isinstance(body, dict):
         for key in ("message", "error", "detail"):
@@ -92,8 +104,7 @@ def run_qa_workflow(
             "当前问答提供方为 Dify，但 backend/.env 未配置 DIFY_API_KEY。"
         )
 
-    base_url = settings.dify_base_url.rstrip("/")
-    url = f"{base_url}/v1/workflows/run"
+    url = build_workflow_run_url(settings.dify_base_url)
     payload = {
         "inputs": {
             "title": title or "",

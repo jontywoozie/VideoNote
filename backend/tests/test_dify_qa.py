@@ -6,6 +6,7 @@ from app.config import settings
 from app.qa.dify_client import (
     DifyNotConfiguredError,
     DifyQAError,
+    build_workflow_run_url,
     extract_workflow_json,
     run_qa_workflow,
 )
@@ -22,6 +23,24 @@ def make_cues() -> list[SubtitleCue]:
 
 
 class DifyClientTest(unittest.TestCase):
+    def test_workflow_url_accepts_root_and_v1_base(self):
+        self.assertEqual(
+            build_workflow_run_url("http://localhost"),
+            "http://localhost/v1/workflows/run",
+        )
+        self.assertEqual(
+            build_workflow_run_url("http://localhost/"),
+            "http://localhost/v1/workflows/run",
+        )
+        self.assertEqual(
+            build_workflow_run_url("http://localhost/v1"),
+            "http://localhost/v1/workflows/run",
+        )
+        self.assertEqual(
+            build_workflow_run_url("http://localhost/v1/"),
+            "http://localhost/v1/workflows/run",
+        )
+
     def test_extract_recommended_qa_json_output(self):
         payload = {
             "data": {

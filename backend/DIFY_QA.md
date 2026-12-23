@@ -121,7 +121,7 @@ DIFY_USER=videonote-local
 说明：
 
 - `DIFY_API_KEY` 是 Workflow 应用的 API Secret，在 Dify 应用的“访问 API / API Access”页面创建。
-- 自建 Dify 时，把 `DIFY_BASE_URL` 改成你的 Dify 根地址，例如 `http://127.0.0.1` 或你的域名；后端会自动拼接 `/v1/workflows/run`。
+- 自建 Dify 时，`DIFY_BASE_URL` 可以填根地址（例如 `http://127.0.0.1`），也可以填 Dify API 页面展示的基础地址（例如 `http://127.0.0.1/v1`）；后端会自动归一化到 `/v1/workflows/run`。
 - Key 只保存在 FastAPI 所在机器的 `backend/.env`，不能写进浏览器扩展。
 - 修改 `.env` 后需要重启 FastAPI。
 
