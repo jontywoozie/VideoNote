@@ -10,7 +10,7 @@
     <header class="app-header">
       <div>
         <h1>VideoNote</h1>
-        <p class="subtitle">M2.3 时间戳跳转</p>
+        <p class="subtitle">M2.4.1 结构化笔记</p>
       </div>
       <span id="healthPill" class="pill pill-muted">未检查</span>
     </header>
@@ -54,10 +54,21 @@
           <button id="parseButton" type="button">解析字幕</button>
         </div>
         <p id="parseMessage" class="message" role="status"></p>
-        <p id="seekMessage" class="message" role="status"></p>
         <div id="cueResult" class="cue-result" hidden></div>
       </section>
+
+      <section class="card">
+        <h2>结构化笔记</h2>
+        <p class="hint">
+          基于当前已读取或解析的字幕生成。模型只返回字幕引用，时间和原文由后端校验补全。
+        </p>
+        <button id="generateNoteButton" type="button">生成笔记</button>
+        <p id="noteMessage" class="message" role="status"></p>
+        <div id="noteResult" class="note-result" hidden></div>
+      </section>
     </main>
+
+    <div id="seekToast" class="toast" role="status" hidden></div>
 
     <script type="module" src="sidepanel.js"></script>
   </body>

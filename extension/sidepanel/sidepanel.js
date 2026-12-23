@@ -1,5 +1,6 @@
 import {
   checkHealth,
+  generateNote,
   getApiBase,
   parseSubtitles,
   saveApiBase,
@@ -22,13 +23,35 @@ const elements = {
   fillSampleButton: document.querySelector("#fillSampleButton"),
   parseButton: document.querySelector("#parseButton"),
   parseMessage: document.querySelector("#parseMessage"),
-  seekMessage: document.querySelector("#seekMessage"),
   cueResult: document.querySelector("#cueResult"),
+
+  generateNoteButton: document.querySelector("#generateNoteButton"),
+  noteMessage: document.querySelector("#noteMessage"),
+  noteResult: document.querySelector("#noteResult"),
+
+  seekToast: document.querySelector("#seekToast"),
 };
+
+let currentSubtitleRaw = null;
+let currentVideoTitle = null;
+let toastTimer = null;
 
 function setMessage(element, text, type = "") {
   element.textContent = text;
   element.className = `message ${type}`.trim();
+}
+
+function showSeekToast(text, type = "") {
+  window.clearTimeout(toastTimer);
+  elements.seekToast.hidden = false;
+  elements.seekToast.textContent = text;
+  elements.seekToast.className = `toast ${type}`.trim();
+
+  if (type === "success") {
+    toastTimer = window.setTimeout(() => {
+      elements.seekToast.hidden = true;
+    }, 2600);
+  }
 }
 
 function setHealthPill(text, type) {
@@ -45,6 +68,17 @@ function setLoading(button, loading, loadingText) {
     button.textContent = button.dataset.originalText || button.textContent;
     button.disabled = false;
   }
+}
+
+function createTimestampButton(start, timestamp, cueId = "") {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "timestamp-button";
+  button.dataset.start = String(start);
+  button.dataset.timestamp = timestamp;
+  button.textContent = timestamp;
+  button.title = cueId ? `跳转到 ${timestamp}（${cueId}）` : `跳转到 ${timestamp}`;
+  return button;
 }
 
 function appendMetaRow(label, value) {
@@ -73,6 +107,31 @@ function renderVideoMeta(data) {
   appendMetaRow("原始条数", String(data.cueCount));
 }
 
+function renderEvidence(evidence) {
+  if (!Array.isArray(evidence) || evidence.length === 0) {
+    return null;
+  }
+
+  const row = document.createElement("div");
+  row.className = "evidence-row";
+
+  const label = document.createElement("span");
+  label.className = "evidence-label";
+  label.textContent = "证据";
+
+  const list = document.createElement("span");
+  list.className = "evidence-list";
+
+  for (const item of evidence) {
+    list.appendChild(
+      createTimestampButton(item.start, item.timestamp, item.cue_id)
+    );
+  }
+
+  row.append(label, list);
+  return row;
+}
+
 function renderCues(cues) {
   elements.cueResult.hidden = false;
   elements.cueResult.replaceChildren();
@@ -95,13 +154,11 @@ function renderCues(cues) {
     const cueId = document.createElement("span");
     cueId.textContent = cue.id;
 
-    const timestampButton = document.createElement("button");
-    timestampButton.type = "button";
-    timestampButton.className = "timestamp-button";
-    timestampButton.dataset.start = String(cue.start);
-    timestampButton.dataset.timestamp = cue.timestamp;
-    timestampButton.textContent = cue.timestamp;
-    timestampButton.title = `跳转到 ${cue.timestamp}`;
+    const timestampButton = createTimestampButton(
+      cue.start,
+      cue.timestamp,
+      cue.id
+    );
 
     meta.append(cueId, document.createTextNode("·"), timestampButton);
 
@@ -116,7 +173,72 @@ function renderCues(cues) {
   elements.cueResult.appendChild(list);
 }
 
-elements.cueResult.addEventListener("click", async (event) => {
+function renderNote(note) {
+  elements.noteResult.hidden = false;
+  elements.noteResult.replaceChildren();
+
+  const title = document.createElement("h3");
+  title.className = "note-title";
+  title.textContent = note.title || currentVideoTitle || "视频笔记";
+
+  const summary = document.createElement("p");
+  summary.className = "note-summary";
+  summary.textContent = note.summary || "";
+
+  elements.noteResult.append(title, summary);
+
+  for (const section of note.sections || []) {
+    const sectionElement = document.createElement("section");
+    sectionElement.className = "note-section";
+
+    const headingRow = document.createElement("div");
+    headingRow.className = "note-heading-row";
+
+    const heading = document.createElement("h4");
+    heading.className = "note-heading";
+    heading.textContent = section.heading;
+
+    headingRow.append(
+      heading,
+      createTimestampButton(section.start, section.timestamp, section.quote_cue_id)
+    );
+    sectionElement.appendChild(headingRow);
+
+    if (section.quote) {
+      const quote = document.createElement("blockquote");
+      quote.className = "note-quote";
+      quote.textContent = `“${section.quote}”`;
+      sectionElement.appendChild(quote);
+    }
+
+    if (Array.isArray(section.points) && section.points.length > 0) {
+      const pointList = document.createElement("ul");
+      pointList.className = "note-points";
+
+      for (const point of section.points) {
+        const pointItem = document.createElement("li");
+        pointItem.className = "note-point";
+
+        const text = document.createElement("div");
+        text.textContent = point.text;
+        pointItem.appendChild(text);
+
+        const evidenceRow = renderEvidence(point.evidence);
+        if (evidenceRow) {
+          pointItem.appendChild(evidenceRow);
+        }
+
+        pointList.appendChild(pointItem);
+      }
+
+      sectionElement.appendChild(pointList);
+    }
+
+    elements.noteResult.appendChild(sectionElement);
+  }
+}
+
+document.addEventListener("click", async (event) => {
   const button = event.target.closest(".timestamp-button");
   if (!button || button.disabled) {
     return;
@@ -128,17 +250,13 @@ elements.cueResult.addEventListener("click", async (event) => {
 
   button.disabled = true;
   button.textContent = "跳转中";
-  setMessage(elements.seekMessage, `正在跳转到 ${timestamp}...`, "");
+  showSeekToast(`正在跳转到 ${timestamp}...`);
 
   try {
     await seekActiveTab(seconds);
-    setMessage(
-      elements.seekMessage,
-      `已发送跳转指令：${timestamp}。如果视频暂停，可在 B 站页面手动播放。`,
-      "success"
-    );
+    showSeekToast(`已跳转到 ${timestamp}。若视频暂停，可在 B 站页面手动播放。`, "success");
   } catch (error) {
-    setMessage(elements.seekMessage, error.message, "error");
+    showSeekToast(error.message, "error");
   } finally {
     button.disabled = false;
     button.textContent = originalText;
@@ -150,19 +268,20 @@ async function parseSubtitleRaw(raw) {
 
   setLoading(elements.parseButton, true, "解析中...");
   setMessage(elements.parseMessage, "正在请求后端解析...", "");
-  setMessage(elements.seekMessage, "", "");
   elements.cueResult.hidden = true;
 
   try {
     const result = await parseSubtitles(apiBase, raw);
+    currentSubtitleRaw = raw;
     renderCues(result.cues);
     setMessage(
       elements.parseMessage,
-      `解析完成：${result.cues.length} 条有效字幕。`,
+      `解析完成：${result.cues.length} 条有效字幕。现在可以生成笔记。`,
       "success"
     );
     return result;
   } catch (error) {
+    currentSubtitleRaw = null;
     elements.cueResult.hidden = true;
     setMessage(elements.parseMessage, error.message, "error");
     throw error;
@@ -210,6 +329,7 @@ elements.readBilibiliButton.addEventListener("click", async () => {
 
   try {
     const subtitle = await readSubtitleFromActiveTab();
+    currentVideoTitle = subtitle.title;
     renderVideoMeta(subtitle);
     setMessage(
       elements.bilibiliMessage,
@@ -246,6 +366,45 @@ elements.parseButton.addEventListener("click", async () => {
     await parseSubtitleRaw(subtitleText);
   } catch {
     // 错误已经展示在解析消息区域。
+  }
+});
+
+elements.generateNoteButton.addEventListener("click", async () => {
+  if (currentSubtitleRaw === null) {
+    setMessage(
+      elements.noteMessage,
+      "请先读取 B 站字幕，或粘贴并解析字幕 JSON。",
+      "error"
+    );
+    return;
+  }
+
+  const apiBase = await getApiBase();
+  setLoading(elements.generateNoteButton, true, "生成中...");
+  setMessage(
+    elements.noteMessage,
+    "模型正在生成笔记，长视频可能需要等待数十秒，请勿关闭侧边栏...",
+    ""
+  );
+  elements.noteResult.hidden = true;
+
+  try {
+    const note = await generateNote(
+      apiBase,
+      currentSubtitleRaw,
+      currentVideoTitle
+    );
+    renderNote(note);
+    setMessage(
+      elements.noteMessage,
+      `笔记生成完成：${note.sections.length} 个小节。点击时间戳可跳转视频。`,
+      "success"
+    );
+  } catch (error) {
+    elements.noteResult.hidden = true;
+    setMessage(elements.noteMessage, error.message, "error");
+  } finally {
+    setLoading(elements.generateNoteButton, false);
   }
 });
 

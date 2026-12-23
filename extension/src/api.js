@@ -59,3 +59,13 @@ export function parseSubtitles(apiBase, rawSubtitle) {
     body: JSON.stringify({ raw: rawSubtitle }),
   });
 }
+
+export function generateNote(apiBase, rawSubtitle, title) {
+  return requestJson(apiBase, "/api/notes/generate", {
+    method: "POST",
+    body: JSON.stringify({
+      raw: rawSubtitle,
+      title: title || null,
+    }),
+  });
+}
