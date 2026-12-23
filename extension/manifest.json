@@ -1,21 +1,37 @@
 {
   "manifest_version": 3,
   "name": "VideoNote",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "把带字幕的视频转成可追溯的笔记、自测题和问答。",
   "minimum_chrome_version": "114",
   "permissions": [
     "sidePanel",
-    "storage"
+    "storage",
+    "tabs",
+    "scripting"
   ],
   "host_permissions": [
     "http://127.0.0.1:8000/*",
-    "http://localhost:8000/*"
+    "http://localhost:8000/*",
+    "*://*.bilibili.com/*",
+    "*://*.hdslb.com/*",
+    "*://*.subtitle.bilibili.com/*"
   ],
   "background": {
     "service_worker": "src/background.js",
     "type": "module"
   },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://www.bilibili.com/video/*"
+      ],
+      "js": [
+        "src/content/bilibili-content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
   "action": {
     "default_title": "打开 VideoNote"
   },

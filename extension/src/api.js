@@ -52,9 +52,10 @@ export function checkHealth(apiBase) {
   return requestJson(apiBase, "/api/health");
 }
 
-export function parseSubtitles(apiBase, rawSubtitleText) {
+export function parseSubtitles(apiBase, rawSubtitle) {
   return requestJson(apiBase, "/api/subtitles/parse", {
     method: "POST",
-    body: JSON.stringify({ raw: rawSubtitleText }),
+    // raw 既可以是 BCC JSON 字符串，也可以是已经解析成对象的字幕文档。
+    body: JSON.stringify({ raw: rawSubtitle }),
   });
 }

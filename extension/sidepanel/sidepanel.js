@@ -4,6 +4,7 @@ import {
   parseSubtitles,
   saveApiBase,
 } from "../src/api.js";
+import { readSubtitleFromActiveTab } from "../src/bilibili-tab.js";
 import { SAMPLE_BCC } from "../src/sample-bcc.js";
 
 const elements = {
@@ -12,6 +13,11 @@ const elements = {
   healthButton: document.querySelector("#healthButton"),
   healthPill: document.querySelector("#healthPill"),
   settingsMessage: document.querySelector("#settingsMessage"),
+
+  readBilibiliButton: document.querySelector("#readBilibiliButton"),
+  bilibiliMessage: document.querySelector("#bilibiliMessage"),
+  videoMeta: document.querySelector("#videoMeta"),
+
   subtitleInput: document.querySelector("#subtitleInput"),
   fillSampleButton: document.querySelector("#fillSampleButton"),
   parseButton: document.querySelector("#parseButton"),
@@ -40,13 +46,39 @@ function setLoading(button, loading, loadingText) {
   }
 }
 
+function appendMetaRow(label, value) {
+  const row = document.createElement("div");
+  row.className = "meta-row";
+
+  const labelElement = document.createElement("span");
+  labelElement.className = "meta-label";
+  labelElement.textContent = label;
+
+  const valueElement = document.createElement("span");
+  valueElement.className = "meta-value";
+  valueElement.textContent = value || "-";
+
+  row.append(labelElement, valueElement);
+  elements.videoMeta.appendChild(row);
+}
+
+function renderVideoMeta(data) {
+  elements.videoMeta.hidden = false;
+  elements.videoMeta.replaceChildren();
+
+  appendMetaRow("标题", data.title);
+  appendMetaRow("编号", `${data.bvid} / cid:${data.cid}`);
+  appendMetaRow("语言", data.language);
+  appendMetaRow("原始条数", String(data.cueCount));
+}
+
 function renderCues(cues) {
   elements.cueResult.hidden = false;
   elements.cueResult.replaceChildren();
 
   const summary = document.createElement("p");
   summary.className = "cue-summary";
-  summary.textContent = `解析成功，共 ${cues.length} 条字幕。以下展示前 20 条：`;
+  summary.textContent = `解析成功，共 ${cues.length} 条有效字幕。以下展示前 20 条：`;
   elements.cueResult.appendChild(summary);
 
   const list = document.createElement("ol");
@@ -69,6 +101,31 @@ function renderCues(cues) {
   }
 
   elements.cueResult.appendChild(list);
+}
+
+async function parseSubtitleRaw(raw) {
+  const apiBase = await getApiBase();
+
+  setLoading(elements.parseButton, true, "解析中...");
+  setMessage(elements.parseMessage, "正在请求后端解析...", "");
+  elements.cueResult.hidden = true;
+
+  try {
+    const result = await parseSubtitles(apiBase, raw);
+    renderCues(result.cues);
+    setMessage(
+      elements.parseMessage,
+      `解析完成：${result.cues.length} 条有效字幕。`,
+      "success"
+    );
+    return result;
+  } catch (error) {
+    elements.cueResult.hidden = true;
+    setMessage(elements.parseMessage, error.message, "error");
+    throw error;
+  } finally {
+    setLoading(elements.parseButton, false);
+  }
 }
 
 async function initialize() {
@@ -103,6 +160,33 @@ elements.healthButton.addEventListener("click", async () => {
   }
 });
 
+elements.readBilibiliButton.addEventListener("click", async () => {
+  setLoading(elements.readBilibiliButton, true, "读取中...");
+  setMessage(elements.bilibiliMessage, "正在读取当前 B 站标签页字幕...", "");
+  elements.videoMeta.hidden = true;
+
+  try {
+    const subtitle = await readSubtitleFromActiveTab();
+    renderVideoMeta(subtitle);
+    setMessage(
+      elements.bilibiliMessage,
+      `已获取「${subtitle.language}」字幕，正在交给后端规范化...`,
+      "success"
+    );
+
+    await parseSubtitleRaw(subtitle.raw);
+  } catch (error) {
+    elements.videoMeta.hidden = true;
+    setMessage(
+      elements.bilibiliMessage,
+      `${error.message} 可展开下方手动导入区域粘贴 BCC JSON。`,
+      "error"
+    );
+  } finally {
+    setLoading(elements.readBilibiliButton, false);
+  }
+});
+
 elements.fillSampleButton.addEventListener("click", () => {
   elements.subtitleInput.value = SAMPLE_BCC;
   setMessage(elements.parseMessage, "已填入内置测试字幕。", "");
@@ -115,24 +199,10 @@ elements.parseButton.addEventListener("click", async () => {
     return;
   }
 
-  const apiBase = await getApiBase();
-  setLoading(elements.parseButton, true, "解析中...");
-  setMessage(elements.parseMessage, "正在请求后端解析...", "");
-  elements.cueResult.hidden = true;
-
   try {
-    const result = await parseSubtitles(apiBase, subtitleText);
-    renderCues(result.cues);
-    setMessage(
-      elements.parseMessage,
-      `解析完成：${result.cues.length} 条有效字幕。`,
-      "success"
-    );
-  } catch (error) {
-    elements.cueResult.hidden = true;
-    setMessage(elements.parseMessage, error.message, "error");
-  } finally {
-    setLoading(elements.parseButton, false);
+    await parseSubtitleRaw(subtitleText);
+  } catch {
+    // 错误已经展示在解析消息区域。
   }
 });
 

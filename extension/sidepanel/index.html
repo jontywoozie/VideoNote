@@ -10,7 +10,7 @@
     <header class="app-header">
       <div>
         <h1>VideoNote</h1>
-        <p class="subtitle">M2.1 扩展与后端连通验证</p>
+        <p class="subtitle">M2.2 自动读取 B 站字幕</p>
       </div>
       <span id="healthPill" class="pill pill-muted">未检查</span>
     </header>
@@ -30,9 +30,19 @@
       </section>
 
       <section class="card">
+        <h2>当前 B 站视频</h2>
+        <p class="hint">
+          在当前 Edge 标签页打开带 CC 或 AI 字幕的 B 站视频，并确认已登录 B 站。读取时会使用该页面的登录状态。
+        </p>
+        <button id="readBilibiliButton" type="button">读取当前视频字幕</button>
+        <p id="bilibiliMessage" class="message" role="status"></p>
+        <div id="videoMeta" class="meta-grid" hidden></div>
+      </section>
+
+      <section class="card">
         <h2>手动粘贴 B 站字幕 JSON</h2>
         <p class="hint">
-          M2.1 先验证扩展到后端的解析链路；自动读取当前视频字幕将在 M2.2 接入。
+          自动读取失败、视频无字幕轨道或需要导入外部字幕文件时，可在这里粘贴 BCC JSON 兜底。
         </p>
         <textarea
           id="subtitleInput"
