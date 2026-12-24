@@ -61,6 +61,7 @@ let currentSubtitleRaw = null;
 let currentVideoTitle = null;
 let currentVideoUrl = null;
 let currentVideoContext = null;
+let lastAttemptedContextKey = "";
 let cueController = null;
 let subtitleLoadInFlight = false;
 let contextReloadTimer = null;
@@ -1085,6 +1086,13 @@ function isCurrentVideoContext(message) {
   return isSameVideoContext(message, currentVideoContext);
 }
 
+function isAttemptedVideoContext(context) {
+  return (
+    Boolean(context?.bvid) &&
+    getVideoContextKey(context) === lastAttemptedContextKey
+  );
+}
+
 async function processPendingContextReload() {
   if (subtitleLoadInFlight || !pendingContextReload) {
     return;
@@ -1103,7 +1111,10 @@ async function processPendingContextReload() {
     return;
   }
 
-  if (isCurrentVideoContext(activeContext)) {
+  if (
+    isCurrentVideoContext(activeContext) ||
+    isAttemptedVideoContext(activeContext)
+  ) {
     pendingContextReload = null;
     return;
   }
@@ -1115,8 +1126,14 @@ async function processPendingContextReload() {
 }
 
 function scheduleSubtitleReloadForContext(nextContext) {
-  if (!nextContext?.bvid || isCurrentVideoContext(nextContext)) {
-    pendingContextReload = null;
+  if (
+    !nextContext?.bvid ||
+    isCurrentVideoContext(nextContext) ||
+    (!subtitleLoadInFlight && isAttemptedVideoContext(nextContext))
+  ) {
+    if (!subtitleLoadInFlight) {
+      pendingContextReload = null;
+    }
     return;
   }
 
@@ -1146,6 +1163,25 @@ chrome.runtime.onMessage.addListener((message) => {
   });
 });
 
+const NO_SUBTITLE_GUIDANCE = [
+  "没有读取到 B 站字幕轨道。VideoNote 暂不支持语音识别，只能使用视频自带的 CC/AI 字幕。",
+  "请按以下顺序检查：",
+  "1. 在 B 站播放器的“字幕”菜单中确认该视频是否有字幕，并手动开启一次；",
+  "2. 如果字幕刚生成或页面刚加载，等待几秒后点击“重新读取字幕”；",
+  "3. 如果视频确实没有字幕，请更换带 CC/AI 字幕的视频。",
+].join("\n");
+
+function formatSubtitleLoadError(error) {
+  if (error?.code === "NO_SUBTITLE_TRACK") {
+    return NO_SUBTITLE_GUIDANCE;
+  }
+
+  return (
+    error?.message ||
+    "字幕读取失败。请确认当前是 B 站视频页、视频播放器已加载，然后点击“重新读取字幕”。"
+  );
+}
+
 async function refreshPlaybackState() {
   if (!currentVideoContext) {
     return;
@@ -1163,12 +1199,33 @@ async function refreshPlaybackState() {
   }
 }
 
-async function loadSubtitleFromActiveTab({ loadingMessage } = {}) {
+async function loadSubtitleFromActiveTab({ loadingMessage, force = false } = {}) {
   if (subtitleLoadInFlight) {
     return;
   }
 
+  if (force) {
+    pendingContextReload = null;
+    window.clearTimeout(contextReloadTimer);
+    contextReloadTimer = null;
+  }
+
+  const activeContextBeforeLoad = await getActiveBilibiliContext();
+  if (subtitleLoadInFlight) {
+    return;
+  }
+  if (
+    !force &&
+    activeContextBeforeLoad?.bvid &&
+    isAttemptedVideoContext(activeContextBeforeLoad)
+  ) {
+    return;
+  }
+
   subtitleLoadInFlight = true;
+  if (activeContextBeforeLoad?.bvid) {
+    lastAttemptedContextKey = getVideoContextKey(activeContextBeforeLoad);
+  }
   setLoading(elements.readBilibiliButton, true, "读取中...");
   setMessage(
     elements.bilibiliMessage,
@@ -1203,7 +1260,7 @@ async function loadSubtitleFromActiveTab({ loadingMessage } = {}) {
     void refreshPlaybackState();
   } catch (error) {
     elements.videoMeta.hidden = true;
-    setMessage(elements.bilibiliMessage, error.message, "error");
+    setMessage(elements.bilibiliMessage, formatSubtitleLoadError(error), "error");
   } finally {
     setLoading(elements.readBilibiliButton, false);
     subtitleLoadInFlight = false;
@@ -1216,7 +1273,7 @@ async function loadSubtitleFromActiveTab({ loadingMessage } = {}) {
 }
 
 elements.readBilibiliButton.addEventListener("click", () => {
-  void loadSubtitleFromActiveTab();
+  void loadSubtitleFromActiveTab({ force: true });
 });
 
 elements.generateNoteButton.addEventListener("click", async () => {
@@ -1502,6 +1559,34 @@ tabButtons.forEach((button, index) => {
     activateTab(tabButtons[nextIndex].dataset.tab, { moveFocus: true });
   });
 });
+
+function handleBrowserTabNavigation() {
+  void (async () => {
+    const context = await getActiveBilibiliContext();
+    if (!context?.bvid || isCurrentVideoContext(context)) {
+      return;
+    }
+    if (!subtitleLoadInFlight && isAttemptedVideoContext(context)) {
+      return;
+    }
+    scheduleSubtitleReloadForContext(context);
+  })();
+}
+
+if (chrome.tabs?.onUpdated) {
+  chrome.tabs.onUpdated.addListener((_tabId, changeInfo, tab) => {
+    if (!tab?.active) {
+      return;
+    }
+    if (changeInfo.status === "complete" || typeof changeInfo.url === "string") {
+      handleBrowserTabNavigation();
+    }
+  });
+}
+
+if (chrome.tabs?.onActivated) {
+  chrome.tabs.onActivated.addListener(handleBrowserTabNavigation);
+}
 
 activateTab("video");
 renderChat();
