@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="./extension/icons/icon-128.png" alt="VideoNote 图标" width="96" height="96">
+</p>
+
 # VideoNote
 
 把带字幕的 B 站视频变成可跳转、可复习、可导出的笔记、题目和问答。
