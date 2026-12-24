@@ -1,9 +1,15 @@
 {
   "manifest_version": 3,
   "name": "VideoNote",
-  "version": "0.7.4",
+  "version": "0.7.5",
   "description": "把带字幕的视频转成可追溯的笔记、自测题和问答。",
   "minimum_chrome_version": "114",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
   "permissions": [
     "sidePanel",
     "storage",
@@ -33,7 +39,13 @@
     }
   ],
   "action": {
-    "default_title": "打开 VideoNote"
+    "default_title": "打开 VideoNote",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
   },
   "side_panel": {
     "default_path": "sidepanel/index.html"
