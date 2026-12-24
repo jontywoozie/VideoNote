@@ -175,16 +175,14 @@ function syncProviderFields() {
   }
 
   if (provider === "default") {
-    elements.llmModelInput.placeholder = "留空则使用后端默认模型";
-    elements.llmModelHelp.textContent =
-      "使用后端 .env 中配置的模型时可以留空；填写后会覆盖后端模型名。";
+    elements.llmModelInput.placeholder = "后端默认模型";
+    elements.llmModelHelp.textContent = "留空使用后端默认模型。";
     return;
   }
 
   elements.llmModelInput.placeholder =
-    preset?.modelPlaceholder || "填写该服务支持的模型 ID";
-  elements.llmModelHelp.textContent =
-    "使用自己的 Key 或第三方服务时，建议填写对应模型 ID；留空会回退到后端默认模型名，可能与当前服务商不匹配。";
+    preset?.modelPlaceholder || "填写模型 ID";
+  elements.llmModelHelp.textContent = "填写当前服务商支持的模型 ID。";
 }
 
 elements.llmProviderSelect.addEventListener("change", () => {

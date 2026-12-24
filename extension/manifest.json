@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "VideoNote",
-  "version": "0.7.3",
+  "version": "0.7.4",
   "description": "把带字幕的视频转成可追溯的笔记、自测题和问答。",
   "minimum_chrome_version": "114",
   "permissions": [
