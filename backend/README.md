@@ -21,7 +21,7 @@ python -m venv .venv
 Copy-Item .env.example .env
 ```
 
-在 `.env` 中填写 DeepSeek 配置。若使用者通过扩展设置页填写自己的 Key，后端 `.env` 中的模型 Key 可以留空；问答默认使用 Python 后端直连模型，只有需要启用 Dify Workflow 时，才额外填写 Dify 配置并把 `QA_PROVIDER` 设为 `dify` 或 `auto`：
+在 `.env` 中填写模型配置。`DEEPSEEK_*` 是保留下来的历史变量名，但可指向任意 OpenAI 兼容服务；Base URL 填 API 根地址（通常到 `/v1`），不要填完整 `/chat/completions`。若使用者通过扩展设置页填写自己的 Key，后端 `.env` 中的模型 Key 可以留空。问答默认使用 Python 后端直连模型，只有需要启用 Dify Workflow 时，才额外填写 Dify 配置并把 `QA_PROVIDER` 设为 `dify` 或 `auto`：
 
 ```env
 DEEPSEEK_API_KEY=你的 Key
@@ -52,7 +52,7 @@ Dify Workflow 的节点、变量、Prompt、DSL 导入文件和输出映射步�
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-当前共 64 个测试，覆盖字幕解析、API、模型状态、扩展 BYOK 请求头、QA Provider 选择、笔记生成、题目校验、词项检索、短视频全量上下文、多轮追问、Dify Workflow 请求适配、视频外补充答案、拒答、时间补全和 Markdown 导出。测试中的模型与 HTTP 调用均为 Mock，不会真实消耗 Token。
+当前共 66 个测试，覆盖字幕解析、API、模型状态、扩展 BYOK 请求头、Base URL 归一化、JSON 模式兼容降级、QA Provider 选择、笔记生成、题目校验、词项检索、短视频全量上下文、多轮追问、Dify Workflow 请求适配、视频外补充答案、拒答、时间补全和 Markdown 导出。测试中的模型与 HTTP 调用均为 Mock，不会真实消耗 Token。
 
 ## 4. 启动服务
 

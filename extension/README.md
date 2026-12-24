@@ -15,11 +15,11 @@ VideoNote 的 Chrome / Edge Manifest V3 扩展，用于读取 B 站字幕、跳�
 
 ## 模型配置
 
-如果后端没有配置默认 Key，点击侧边栏右上角齿轮，填写：
+可以使用扩展个人配置，也可以使用后端 `.env` 中的默认配置。扩展配置优先级更高。点击侧边栏右上角齿轮可填写：
 
 - API Key；
 - 模型名称（可留空）；
-- Base URL（使用第三方兼容服务时填写）；
+- Base URL：任意 OpenAI 兼容服务的 API 根地址，通常到 `/v1`，不要填完整 `/chat/completions`；
 - 后端地址（默认 `http://127.0.0.1:8000`）。
 
 Key 只保存在浏览器 `chrome.storage.local`，并通过请求头临时发送给本地后端。

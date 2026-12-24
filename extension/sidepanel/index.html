@@ -216,7 +216,7 @@
         </p>
 
         <label class="form-field">
-          <span>DeepSeek / OpenAI 兼容 API Key</span>
+          <span>模型 API Key</span>
           <input
             id="llmApiKeyInput"
             type="password"
@@ -231,7 +231,7 @@
           <input
             id="llmModelInput"
             type="text"
-            placeholder="deepseek-flash"
+            placeholder="例如 deepseek-flash、gpt-4o-mini"
             autocomplete="off"
             spellcheck="false"
           />
@@ -241,11 +241,11 @@
           <summary>高级连接设置</summary>
 
           <label class="form-field">
-            <span>模型 Base URL（可选）</span>
+            <span>模型 Base URL（可选，通常到 /v1）</span>
             <input
               id="llmBaseUrlInput"
               type="text"
-              placeholder="https://api.deepseek.com"
+              placeholder="https://api.example.com/v1"
               autocomplete="off"
               spellcheck="false"
             />

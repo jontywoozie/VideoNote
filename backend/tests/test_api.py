@@ -66,6 +66,29 @@ class SubtitleApiTest(unittest.TestCase):
         _, create_kwargs = mock_client.chat.completions.create.call_args
         self.assertEqual(create_kwargs["model"], "user-model")
 
+    def test_llm_test_normalizes_full_chat_completions_base_url(self):
+        mock_completion = MagicMock()
+        mock_completion.choices[0].message.content = "正常"
+        mock_client = MagicMock()
+        mock_client.chat.completions.create.return_value = mock_completion
+
+        with patch("app.llm.OpenAI", return_value=mock_client) as openai_class:
+            response = client.post(
+                "/api/llm/test",
+                headers={
+                    "X-LLM-Api-Key": "user-byok-key",
+                    "X-LLM-Base-Url": "https://llm.example.com/v1/chat/completions/",
+                    "X-LLM-Model": "user-model",
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        _, client_kwargs = openai_class.call_args
+        self.assertEqual(
+            client_kwargs["base_url"],
+            "https://llm.example.com/v1",
+        )
+
     def test_llm_test_without_key_returns_503(self):
         with patch.object(settings, "deepseek_api_key", ""):
             response = client.post("/api/llm/test")

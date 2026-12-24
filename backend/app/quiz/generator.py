@@ -8,7 +8,7 @@ from pydantic import ValidationError
 
 from app.evidence import build_evidence, valid_sorted_cue_ids
 from app.json_utils import ModelJSONError, extract_json_object
-from app.llm import create_llm_client, resolve_llm_model
+from app.llm import create_json_chat_completion
 from videonote import SubtitleCue, format_timestamp
 
 from .prompt import build_messages
@@ -102,16 +102,7 @@ def build_quiz_result(raw_quiz: LLMQuiz, cues: list[SubtitleCue]) -> QuizResult:
 
 
 def request_quiz_completion(messages: list[dict[str, str]]) -> str:
-    client = create_llm_client()
-
-    completion = client.chat.completions.create(
-        model=resolve_llm_model(),
-        messages=messages,
-        temperature=0.3,
-        response_format={"type": "json_object"},
-        stream=False,
-    )
-
+    completion = create_json_chat_completion(messages, temperature=0.3)
     return completion.choices[0].message.content or ""
 
 

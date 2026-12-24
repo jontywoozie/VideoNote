@@ -22,7 +22,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
 ```
 
-如果不使用扩展里的个人 Key，可复制 `.env.example` 为 `.env`，并填写 `DEEPSEEK_API_KEY`。
+后端默认模型可通过 `.env` 配置；也可以稍后在扩展设置中填写个人配置。
 
 ### 2. 加载扩展
 
@@ -31,13 +31,18 @@ python -m venv .venv
 3. 选择「加载已解压的扩展程序」，加载 [`extension`](./extension) 目录。
 4. 打开带字幕的 B 站视频，点击扩展图标打开侧边栏。
 
-### 3. 开始学习
+### 3. 配置模型（二选一）
+
+- **扩展配置（推荐）**：点击侧边栏右上角齿轮，填写 API Key、模型名称和 Base URL。
+- **后端默认配置**：复制 `backend/.env.example` 为 `backend/.env`，填写 `DEEPSEEK_API_KEY`、`DEEPSEEK_BASE_URL` 和 `DEEPSEEK_MODEL`。
+
+这里也支持任意 OpenAI 兼容模型服务，不一定使用 DeepSeek。Base URL 通常填写到 `/v1`，不要填写完整的 `/chat/completions` 接口地址。
+
+### 4. 开始学习
 
 1. 等待字幕自动读取，或点击「重新读取字幕」。
 2. 使用字幕、笔记、题目和问答功能。
 3. 点击顶部导出按钮保存 Markdown。
-
-没有后端默认 Key 时，点击侧边栏右上角齿轮，填写自己的模型 API Key 并测试连接。
 
 ## 当前限制
 

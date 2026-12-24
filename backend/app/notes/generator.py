@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from app.evidence import build_evidence, valid_sorted_cue_ids
 from app.json_utils import ModelJSONError, extract_json_object
-from app.llm import create_llm_client, resolve_llm_model
+from app.llm import create_json_chat_completion
 from videonote import SubtitleCue, format_timestamp
 
 from .prompt import build_messages
@@ -110,17 +110,8 @@ def build_note_result(
 
 
 def request_note_completion(messages: list[dict[str, str]]) -> str:
-    """实际调用 DeepSeek/OpenAI 兼容接口。"""
-    client = create_llm_client()
-
-    completion = client.chat.completions.create(
-        model=resolve_llm_model(),
-        messages=messages,
-        temperature=0.2,
-        response_format={"type": "json_object"},
-        stream=False,
-    )
-
+    """实际调用 OpenAI 兼容模型接口。"""
+    completion = create_json_chat_completion(messages, temperature=0.2)
     return completion.choices[0].message.content or ""
 
 
