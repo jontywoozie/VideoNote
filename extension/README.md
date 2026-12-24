@@ -19,7 +19,7 @@ VideoNote 的 Chrome / Edge Manifest V3 扩展，用于读取 B 站字幕、跳�
 
 - API Key；
 - 模型名称（可留空）；
-- Base URL：任意 OpenAI 兼容服务的 API 根地址，通常到 `/v1`，不要填完整 `/chat/completions`；
+- Base URL：可从 DeepSeek、OpenAI、通义千问、智谱、Kimi、火山方舟等预设中选择，也可填写自定义 OpenAI 兼容地址；通常到 `/v1`，不要填完整 `/chat/completions`；
 - 后端地址（默认 `http://127.0.0.1:8000`）。
 
 Key 只保存在浏览器 `chrome.storage.local`，并通过请求头临时发送给本地后端。

@@ -1,6 +1,6 @@
 {
   "name": "videonote-extension",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "private": true,
   "type": "module",
   "description": "VideoNote 浏览器扩展（当前为无构建原生 MV3 工程）"

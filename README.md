@@ -33,7 +33,7 @@ python -m venv .venv
 
 ### 3. 配置模型（二选一）
 
-- **扩展配置（推荐）**：点击侧边栏右上角齿轮，填写 API Key、模型名称和 Base URL。
+- **扩展配置（推荐）**：点击侧边栏右上角齿轮，填写 API Key、模型名称，并从常见模型厂商中选择 Base URL 或使用自定义地址。
 - **后端默认配置**：复制 `backend/.env.example` 为 `backend/.env`，填写 `DEEPSEEK_API_KEY`、`DEEPSEEK_BASE_URL` 和 `DEEPSEEK_MODEL`。
 
 这里也支持任意 OpenAI 兼容模型服务，不一定使用 DeepSeek。Base URL 通常填写到 `/v1`，不要填写完整的 `/chat/completions` 接口地址。

@@ -48,6 +48,8 @@ const elements = {
   closeSettingsButton: document.querySelector("#closeSettingsButton"),
   llmApiKeyInput: document.querySelector("#llmApiKeyInput"),
   llmModelInput: document.querySelector("#llmModelInput"),
+  llmProviderSelect: document.querySelector("#llmProviderSelect"),
+  llmBaseUrlField: document.querySelector("#llmBaseUrlField"),
   llmBaseUrlInput: document.querySelector("#llmBaseUrlInput"),
   apiBaseInput: document.querySelector("#apiBaseInput"),
   saveSettingsButton: document.querySelector("#saveSettingsButton"),
@@ -108,6 +110,66 @@ function isMissingLLMKeyError(error) {
   return /API Key|DEEPSEEK_API_KEY|未配置模型/i.test(message);
 }
 
+const LLM_BASE_URL_PRESETS = [
+  { value: "deepseek", url: "https://api.deepseek.com" },
+  { value: "openai", url: "https://api.openai.com/v1" },
+  {
+    value: "qwen",
+    url: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+  },
+  { value: "zhipu", url: "https://open.bigmodel.cn/api/paas/v4" },
+  { value: "moonshot", url: "https://api.moonshot.cn/v1" },
+  {
+    value: "volcengine",
+    url: "https://ark.cn-beijing.volces.com/api/v3",
+  },
+];
+
+function normalizeBaseUrlForCompare(url) {
+  return (url || "")
+    .trim()
+    .replace(/\/+$/, "")
+    .replace(/\/chat\/completions$/i, "");
+}
+
+function detectLLMProvider(baseUrl) {
+  const normalized = normalizeBaseUrlForCompare(baseUrl);
+  if (!normalized) {
+    return "default";
+  }
+
+  const matched = LLM_BASE_URL_PRESETS.find(
+    (preset) => normalizeBaseUrlForCompare(preset.url) === normalized
+  );
+  return matched?.value || "custom";
+}
+
+function syncBaseUrlField() {
+  const provider = elements.llmProviderSelect.value;
+  const preset = LLM_BASE_URL_PRESETS.find((item) => item.value === provider);
+
+  if (provider === "custom") {
+    elements.llmBaseUrlField.hidden = false;
+    return;
+  }
+
+  elements.llmBaseUrlField.hidden = true;
+  elements.llmBaseUrlInput.value = preset?.url || "";
+}
+
+elements.llmProviderSelect.addEventListener("change", () => {
+  const provider = elements.llmProviderSelect.value;
+  if (provider === "custom") {
+    elements.llmBaseUrlField.hidden = false;
+    elements.llmBaseUrlInput.focus();
+    return;
+  }
+
+  const preset = LLM_BASE_URL_PRESETS.find((item) => item.value === provider);
+  elements.llmBaseUrlInput.value = preset?.url || "";
+  elements.llmBaseUrlField.hidden = true;
+});
+
 async function openSettings() {
   const [llmSettings, apiBase] = await Promise.all([
     getLLMSettings(),
@@ -117,6 +179,8 @@ async function openSettings() {
   elements.llmApiKeyInput.value = llmSettings.apiKey;
   elements.llmModelInput.value = llmSettings.model;
   elements.llmBaseUrlInput.value = llmSettings.baseUrl;
+  elements.llmProviderSelect.value = detectLLMProvider(llmSettings.baseUrl);
+  syncBaseUrlField();
   elements.apiBaseInput.value = apiBase;
   setMessage(elements.settingsMessage, "");
   elements.settingsModal.hidden = false;
