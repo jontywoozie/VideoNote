@@ -66,13 +66,35 @@ export async function getActiveBilibiliContext() {
   }
 }
 
+function withTimeout(promise, timeoutMs, message) {
+  let timer = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = window.setTimeout(() => {
+      const error = new Error(message);
+      error.code = "BILIBILI_TIMEOUT";
+      reject(error);
+    }, timeoutMs);
+  });
+
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    window.clearTimeout(timer);
+  });
+}
+
 async function ensureContentScript(tabId) {
   try {
-    await chrome.scripting.executeScript({
-      target: { tabId },
-      files: ["src/content/bilibili-content.js"],
-    });
+    await withTimeout(
+      chrome.scripting.executeScript({
+        target: { tabId },
+        files: ["src/content/bilibili-content.js"],
+      }),
+      10000,
+      "注入 B 站读取脚本超时，请刷新 B 站页面后重试。"
+    );
   } catch (error) {
+    if (error.code === "BILIBILI_TIMEOUT") {
+      throw error;
+    }
     throw new Error(
       `无法在当前 B 站页面注入读取脚本：${error.message}。请刷新 B 站页面后重试。`
     );
@@ -85,8 +107,15 @@ async function sendToBilibiliTab(message, unavailableMessage) {
 
   let response;
   try {
-    response = await chrome.tabs.sendMessage(tab.id, message);
-  } catch {
+    response = await withTimeout(
+      chrome.tabs.sendMessage(tab.id, message),
+      20000,
+      "B 站页面响应超时，请刷新视频页或点击“重新读取字幕”。"
+    );
+  } catch (error) {
+    if (error.code === "BILIBILI_TIMEOUT") {
+      throw error;
+    }
     throw new Error(unavailableMessage);
   }
 

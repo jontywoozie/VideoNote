@@ -120,9 +120,7 @@
         aria-labelledby="tab-video"
       >
         <h2>当前 B 站视频</h2>
-        <p class="hint">
-          VideoNote 目前只支持本身带有 B 站 CC/AI 字幕的视频，暂不支持无字幕视频的语音识别。打开侧边栏时会自动读取字幕，并按当前播放位置定位，不会改变播放进度；读取失败时可按提示检查后重试。
-        </p>
+        <p class="hint">仅支持带 B 站 CC/AI 字幕的视频，不做语音识别；打开侧边栏会自动读取。</p>
         <button id="readBilibiliButton" type="button">重新读取字幕</button>
         <p id="bilibiliMessage" class="message" role="status"></p>
         <div id="videoMeta" class="meta-grid" hidden></div>

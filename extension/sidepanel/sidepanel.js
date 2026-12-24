@@ -1163,13 +1163,8 @@ chrome.runtime.onMessage.addListener((message) => {
   });
 });
 
-const NO_SUBTITLE_GUIDANCE = [
-  "没有读取到 B 站字幕轨道。VideoNote 暂不支持语音识别，只能使用视频自带的 CC/AI 字幕。",
-  "请按以下顺序检查：",
-  "1. 在 B 站播放器的“字幕”菜单中确认该视频是否有字幕，并手动开启一次；",
-  "2. 如果字幕刚生成或页面刚加载，等待几秒后点击“重新读取字幕”；",
-  "3. 如果视频确实没有字幕，请更换带 CC/AI 字幕的视频。",
-].join("\n");
+const NO_SUBTITLE_GUIDANCE =
+  "未读取到 CC/AI 字幕：请确认视频带字幕并在播放器中开启后重试，或更换视频。";
 
 function formatSubtitleLoadError(error) {
   if (error?.code === "NO_SUBTITLE_TRACK") {
@@ -1199,6 +1194,19 @@ async function refreshPlaybackState() {
   }
 }
 
+function clearWorkspaceForContextChange() {
+  currentSubtitleRaw = null;
+  currentVideoTitle = null;
+  currentVideoUrl = null;
+  currentVideoContext = null;
+  cueController = null;
+
+  elements.videoMeta.hidden = true;
+  elements.cueResult.hidden = true;
+  elements.cueResult.replaceChildren();
+  resetGeneratedResults();
+}
+
 async function loadSubtitleFromActiveTab({ loadingMessage, force = false } = {}) {
   if (subtitleLoadInFlight) {
     return;
@@ -1222,9 +1230,16 @@ async function loadSubtitleFromActiveTab({ loadingMessage, force = false } = {})
     return;
   }
 
+  const shouldResetWorkspace =
+    activeContextBeforeLoad?.bvid &&
+    !isSameVideoContext(activeContextBeforeLoad, currentVideoContext);
+
   subtitleLoadInFlight = true;
   if (activeContextBeforeLoad?.bvid) {
     lastAttemptedContextKey = getVideoContextKey(activeContextBeforeLoad);
+  }
+  if (shouldResetWorkspace) {
+    clearWorkspaceForContextChange();
   }
   setLoading(elements.readBilibiliButton, true, "读取中...");
   setMessage(
@@ -1560,16 +1575,12 @@ tabButtons.forEach((button, index) => {
   });
 });
 
-function handleBrowserTabNavigation() {
+function syncActiveTabContext() {
   void (async () => {
     const context = await getActiveBilibiliContext();
-    if (!context?.bvid || isCurrentVideoContext(context)) {
-      return;
+    if (context?.bvid) {
+      scheduleSubtitleReloadForContext(context);
     }
-    if (!subtitleLoadInFlight && isAttemptedVideoContext(context)) {
-      return;
-    }
-    scheduleSubtitleReloadForContext(context);
   })();
 }
 
@@ -1579,14 +1590,24 @@ if (chrome.tabs?.onUpdated) {
       return;
     }
     if (changeInfo.status === "complete" || typeof changeInfo.url === "string") {
-      handleBrowserTabNavigation();
+      syncActiveTabContext();
     }
   });
 }
 
 if (chrome.tabs?.onActivated) {
-  chrome.tabs.onActivated.addListener(handleBrowserTabNavigation);
+  chrome.tabs.onActivated.addListener(syncActiveTabContext);
 }
+
+// 标签事件在不同 Chrome 版本、侧边栏生命周期和整页跳转时序下可能丢失；
+// 侧边栏可见时用低频轮询兜底，只查询活动标签 URL，不向页面注入脚本。
+window.addEventListener("focus", syncActiveTabContext);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    syncActiveTabContext();
+  }
+});
+window.setInterval(syncActiveTabContext, 1000);
 
 activateTab("video");
 renderChat();
