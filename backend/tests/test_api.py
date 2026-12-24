@@ -1,6 +1,6 @@
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 
@@ -34,6 +34,44 @@ class SubtitleApiTest(unittest.TestCase):
         self.assertIn("enabled", data)
         self.assertTrue(data["model"])
         self.assertNotIn("api_key", data)
+
+    def test_llm_test_uses_request_headers_without_saving_key(self):
+        mock_completion = MagicMock()
+        mock_completion.choices[0].message.content = "正常"
+        mock_client = MagicMock()
+        mock_client.chat.completions.create.return_value = mock_completion
+
+        with patch("app.llm.OpenAI", return_value=mock_client) as openai_class:
+            response = client.post(
+                "/api/llm/test",
+                headers={
+                    "X-LLM-Api-Key": "user-byok-key",
+                    "X-LLM-Base-Url": "https://llm.example.com/v1",
+                    "X-LLM-Model": "user-model",
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["model"], "user-model")
+
+        _, client_kwargs = openai_class.call_args
+        self.assertEqual(client_kwargs["api_key"], "user-byok-key")
+        self.assertEqual(
+            client_kwargs["base_url"],
+            "https://llm.example.com/v1",
+        )
+
+        _, create_kwargs = mock_client.chat.completions.create.call_args
+        self.assertEqual(create_kwargs["model"], "user-model")
+
+    def test_llm_test_without_key_returns_503(self):
+        with patch.object(settings, "deepseek_api_key", ""):
+            response = client.post("/api/llm/test")
+
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("模型设置", response.json()["detail"])
 
     def test_parse_subtitle_from_json_string(self):
         raw = FIXTURE_PATH.read_text(encoding="utf-8")

@@ -13,6 +13,18 @@
         <p class="subtitle">看视频，顺手留下时间笔记</p>
       </div>
       <div class="header-actions">
+        <button
+          id="openSettingsButton"
+          class="icon-header-button"
+          type="button"
+          aria-label="模型设置"
+          title="模型设置"
+        >
+          <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.23.58.79.97 1.42 1H21a2 2 0 1 1 0 4h-.09A1.7 1.7 0 0 0 19.4 15Z"></path>
+          </svg>
+        </button>
         <span id="exportControl" class="export-control" data-tip="先生成笔记、题目或完成一次问答，再导出 Markdown">
           <button
             id="exportMarkdownButton"
@@ -161,7 +173,7 @@
       >
         <h2>视频问答</h2>
         <p class="hint">
-          可基于当前字幕连续追问。回答由 Dify Workflow 编排生成，证据校验和拒答由后端完成。
+          可基于当前字幕连续追问。答案由你配置的模型生成，时间证据校验和拒答规则由本地后端完成。
         </p>
         <div id="chatMessages" class="chat-messages" aria-live="polite"></div>
         <form id="qaForm" class="chat-input-row">
@@ -181,6 +193,86 @@
         <p id="qaMessage" class="message" role="status"></p>
       </section>
     </main>
+
+    <div id="settingsModal" class="modal-overlay" hidden>
+      <section
+        class="modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settingsTitle"
+      >
+        <div class="modal-header">
+          <h2 id="settingsTitle">模型设置</h2>
+          <button
+            id="closeSettingsButton"
+            class="modal-close-button"
+            type="button"
+            aria-label="关闭设置"
+          >
+            ×
+          </button>
+        </div>
+
+        <p class="hint">
+          API Key 只保存在当前浏览器的扩展存储中，并在生成笔记、题目或问答时临时发送给你本机启动的后端；后端不会保存 Key。若后端 <code>.env</code> 已配置 Key，这里可以留空。
+        </p>
+
+        <label class="form-field">
+          <span>DeepSeek / OpenAI 兼容 API Key</span>
+          <input
+            id="llmApiKeyInput"
+            type="password"
+            placeholder="sk-..."
+            autocomplete="off"
+            spellcheck="false"
+          />
+        </label>
+
+        <label class="form-field">
+          <span>模型名称</span>
+          <input
+            id="llmModelInput"
+            type="text"
+            placeholder="deepseek-flash"
+            autocomplete="off"
+            spellcheck="false"
+          />
+        </label>
+
+        <details class="advanced-settings">
+          <summary>高级连接设置</summary>
+
+          <label class="form-field">
+            <span>模型 Base URL（可选）</span>
+            <input
+              id="llmBaseUrlInput"
+              type="text"
+              placeholder="https://api.deepseek.com"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </label>
+
+          <label class="form-field">
+            <span>后端地址（可选）</span>
+            <input
+              id="apiBaseInput"
+              type="text"
+              placeholder="http://127.0.0.1:8000"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </label>
+        </details>
+
+        <p id="settingsMessage" class="message" role="status"></p>
+
+        <div class="modal-actions">
+          <button id="testLLMButton" class="secondary" type="button">测试连接</button>
+          <button id="saveSettingsButton" type="button">保存</button>
+        </div>
+      </section>
+    </div>
 
     <div id="seekToast" class="toast" role="status" hidden></div>
 

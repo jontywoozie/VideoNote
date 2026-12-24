@@ -10,7 +10,11 @@ from pydantic import BaseModel, ValidationError
 from app.config import settings
 from app.evidence import valid_sorted_cue_ids
 from app.json_utils import ModelJSONError, extract_json_object
-from app.llm import create_llm_client
+from app.llm import (
+    create_llm_client,
+    has_request_llm_overrides,
+    resolve_llm_model,
+)
 from videonote import SubtitleCue, format_timestamp
 
 from .dify_client import run_qa_workflow
@@ -76,7 +80,7 @@ def request_qa_completion(messages: list[dict[str, str]]) -> str:
     client = create_llm_client()
 
     completion = client.chat.completions.create(
-        model=settings.deepseek_model,
+        model=resolve_llm_model(),
         messages=messages,
         temperature=0.1,
         response_format={"type": "json_object"},
@@ -92,8 +96,16 @@ def request_generation(
     history: list[ChatMessage],
     title: str | None = None,
 ) -> str:
-    """按配置选择 Dify Workflow 或 Python 后端直连模型。"""
-    if settings.effective_qa_provider == "dify":
+    """按请求级配置和服务端配置选择模型提供方。
+
+    扩展通过 X-LLM-* 请求头传入使用者自己的模型 Key 时，说明本次请求要使用
+    BYOK 直连模型；此时不使用服务端配置的 Dify Workflow，避免把用户问题发到
+    服务端的另一套模型编排中。
+    """
+    if (
+        not has_request_llm_overrides()
+        and settings.effective_qa_provider == "dify"
+    ):
         return run_qa_workflow(context_cues, question, history, title)
 
     messages = build_messages(context_cues, question, history, title)

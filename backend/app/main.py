@@ -3,7 +3,7 @@
 提供字幕解析、笔记生成、自测题生成和模型状态接口。
 """
 
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from openai import APIError
 from urllib.parse import quote
@@ -23,7 +23,14 @@ from .export import (
     render_export_markdown,
 )
 from .export.markdown import has_export_content
-from .llm import LLMNotConfiguredError
+from .llm import (
+    LLMNotConfiguredError,
+    LLMRequestOverrides,
+    ping_llm,
+    reset_request_llm_overrides,
+    resolve_llm_model,
+    set_request_llm_overrides,
+)
 from .notes import GenerateNoteRequest, NoteResult, generate_note
 from .notes.generator import NoteGenerationError
 from .qa import (
@@ -54,6 +61,39 @@ app.add_middleware(
 )
 
 
+@app.middleware("http")
+async def bind_request_llm_overrides(request: Request, call_next):
+    """把本次请求的 X-LLM-* 头绑定到请求级模型配置。
+
+    这些值只在当前请求内有效，不写入 .env、数据库或日志。
+    """
+    overrides = LLMRequestOverrides(
+        api_key=request.headers.get("x-llm-api-key"),
+        base_url=request.headers.get("x-llm-base-url"),
+        model=request.headers.get("x-llm-model"),
+    )
+    token = set_request_llm_overrides(overrides)
+    try:
+        return await call_next(request)
+    finally:
+        reset_request_llm_overrides(token)
+
+
+def model_api_http_exception(exc: APIError) -> HTTPException:
+    status_code = getattr(exc, "status_code", None)
+
+    if status_code in (401, 403):
+        detail = (
+            "模型服务拒绝了请求：请检查 API Key、模型权限、账户余额或 Base URL。"
+        )
+    elif status_code == 429:
+        detail = "模型请求被限流或额度不足，请稍后重试或检查账户额度。"
+    else:
+        detail = f"模型服务调用失败：{type(exc).__name__}"
+
+    return HTTPException(status_code=502, detail=detail)
+
+
 @app.get("/api/health")
 def health_check() -> dict[str, str]:
     return {"status": "ok"}
@@ -61,7 +101,7 @@ def health_check() -> dict[str, str]:
 
 @app.get("/api/llm/status")
 def llm_status() -> dict[str, object]:
-    """只返回模型配置状态，不返回 API Key。"""
+    """只返回服务端默认模型配置状态，不返回 API Key。"""
     return {
         "provider": "deepseek",
         "enabled": settings.llm_enabled,
@@ -71,6 +111,23 @@ def llm_status() -> dict[str, object]:
         "qa_provider_effective": settings.effective_qa_provider,
         "dify_enabled": settings.dify_enabled,
         "dify_base_url": settings.dify_base_url,
+    }
+
+
+@app.post("/api/llm/test")
+def test_llm_connection() -> dict[str, object]:
+    """使用服务端 .env 或本次 X-LLM-* 请求头测试模型连通性。"""
+    try:
+        reply = ping_llm()
+    except LLMNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except APIError as exc:
+        raise model_api_http_exception(exc) from exc
+
+    return {
+        "ok": True,
+        "model": resolve_llm_model(),
+        "reply": reply,
     }
 
 
@@ -123,10 +180,7 @@ def generate_video_note(payload: GenerateNoteRequest) -> NoteResult:
     except NoteGenerationError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except APIError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail=f"模型服务调用失败：{type(exc).__name__}",
-        ) from exc
+        raise model_api_http_exception(exc) from exc
 
 
 @app.post("/api/quiz/generate", response_model=QuizResult)
@@ -140,10 +194,7 @@ def generate_video_quiz(payload: GenerateNoteRequest) -> QuizResult:
     except QuizGenerationError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except APIError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail=f"模型服务调用失败：{type(exc).__name__}",
-        ) from exc
+        raise model_api_http_exception(exc) from exc
 
 
 @app.post("/api/qa/ask", response_model=QAResult)
@@ -162,10 +213,7 @@ def ask_video_question(payload: QARequest) -> QAResult:
     except (QAGenerationError, DifyQAError) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except APIError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail=f"模型服务调用失败：{type(exc).__name__}",
-        ) from exc
+        raise model_api_http_exception(exc) from exc
 
 
 @app.post("/api/export/markdown")

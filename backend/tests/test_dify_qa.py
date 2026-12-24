@@ -3,6 +3,11 @@ import unittest
 from unittest.mock import Mock, patch
 
 from app.config import settings
+from app.llm import (
+    LLMRequestOverrides,
+    reset_request_llm_overrides,
+    set_request_llm_overrides,
+)
 from app.qa.dify_client import (
     DifyNotConfiguredError,
     DifyQAError,
@@ -179,6 +184,26 @@ class QAProviderSelectionTest(unittest.TestCase):
             patch.object(settings, "dify_api_key", ""),
         ):
             self.assertEqual(settings.effective_qa_provider, "dify")
+
+    def test_byok_headers_force_python_even_when_server_uses_dify(self):
+        token = set_request_llm_overrides(
+            LLMRequestOverrides(api_key="user-byok-key")
+        )
+        try:
+            with (
+                patch.object(settings, "qa_provider", "dify"),
+                patch(
+                    "app.qa.generator.request_qa_completion",
+                    return_value='{"answered": false}',
+                ) as direct_completion,
+                patch("app.qa.generator.run_qa_workflow") as dify_workflow,
+            ):
+                request_generation(make_cues(), "问题？", [])
+        finally:
+            reset_request_llm_overrides(token)
+
+        direct_completion.assert_called_once()
+        dify_workflow.assert_not_called()
 
     def test_request_generation_auto_without_key_calls_python(self):
         with (

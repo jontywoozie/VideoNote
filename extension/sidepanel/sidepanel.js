@@ -4,7 +4,11 @@ import {
   generateNote,
   generateQuiz,
   getApiBase,
+  getLLMSettings,
   parseSubtitles,
+  saveApiBase,
+  saveLLMSettings,
+  testLLMConnection,
 } from "../src/api.js";
 import {
   getActiveBilibiliContext,
@@ -38,6 +42,17 @@ const elements = {
   exportControl: document.querySelector("#exportControl"),
   exportMarkdownButton: document.querySelector("#exportMarkdownButton"),
   exportMessage: document.querySelector("#exportMessage"),
+
+  settingsModal: document.querySelector("#settingsModal"),
+  openSettingsButton: document.querySelector("#openSettingsButton"),
+  closeSettingsButton: document.querySelector("#closeSettingsButton"),
+  llmApiKeyInput: document.querySelector("#llmApiKeyInput"),
+  llmModelInput: document.querySelector("#llmModelInput"),
+  llmBaseUrlInput: document.querySelector("#llmBaseUrlInput"),
+  apiBaseInput: document.querySelector("#apiBaseInput"),
+  saveSettingsButton: document.querySelector("#saveSettingsButton"),
+  testLLMButton: document.querySelector("#testLLMButton"),
+  settingsMessage: document.querySelector("#settingsMessage"),
 
   seekToast: document.querySelector("#seekToast"),
 };
@@ -86,6 +101,91 @@ function setLoading(button, loading, loadingText) {
     button.disabled = false;
   }
 }
+
+function isMissingLLMKeyError(error) {
+  const message = error?.message || "";
+  return /API Key|DEEPSEEK_API_KEY|未配置模型/i.test(message);
+}
+
+async function openSettings() {
+  const [llmSettings, apiBase] = await Promise.all([
+    getLLMSettings(),
+    getApiBase(),
+  ]);
+
+  elements.llmApiKeyInput.value = llmSettings.apiKey;
+  elements.llmModelInput.value = llmSettings.model;
+  elements.llmBaseUrlInput.value = llmSettings.baseUrl;
+  elements.apiBaseInput.value = apiBase;
+  setMessage(elements.settingsMessage, "");
+  elements.settingsModal.hidden = false;
+  elements.llmApiKeyInput.focus();
+}
+
+function closeSettings() {
+  elements.settingsModal.hidden = true;
+}
+
+async function persistSettingsFromForm() {
+  const llmSettings = await saveLLMSettings({
+    apiKey: elements.llmApiKeyInput.value,
+    model: elements.llmModelInput.value,
+    baseUrl: elements.llmBaseUrlInput.value,
+  });
+  const apiBase = await saveApiBase(elements.apiBaseInput.value);
+  return { llmSettings, apiBase };
+}
+
+elements.openSettingsButton.addEventListener("click", () => {
+  void openSettings();
+});
+
+elements.closeSettingsButton.addEventListener("click", closeSettings);
+
+elements.settingsModal.addEventListener("click", (event) => {
+  if (event.target === elements.settingsModal) {
+    closeSettings();
+  }
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !elements.settingsModal.hidden) {
+    closeSettings();
+  }
+});
+
+elements.saveSettingsButton.addEventListener("click", async () => {
+  try {
+    await persistSettingsFromForm();
+    setMessage(elements.settingsMessage, "设置已保存。", "success");
+    window.setTimeout(() => {
+      if (!elements.settingsModal.hidden) {
+        closeSettings();
+      }
+    }, 650);
+  } catch (error) {
+    setMessage(elements.settingsMessage, `保存失败：${error.message}`, "error");
+  }
+});
+
+elements.testLLMButton.addEventListener("click", async () => {
+  setLoading(elements.testLLMButton, true, "测试中...");
+  setMessage(elements.settingsMessage, "正在请求模型服务...", "");
+
+  try {
+    const { apiBase } = await persistSettingsFromForm();
+    const result = await testLLMConnection(apiBase);
+    setMessage(
+      elements.settingsMessage,
+      `连接成功，当前模型：${result.model || "默认模型"}。`,
+      "success"
+    );
+  } catch (error) {
+    setMessage(elements.settingsMessage, error.message, "error");
+  } finally {
+    setLoading(elements.testLLMButton, false);
+  }
+});
 
 function hasExportableContent() {
   const hasNote = Boolean(
@@ -1156,6 +1256,9 @@ elements.generateNoteButton.addEventListener("click", async () => {
     currentNote = null;
     elements.noteResult.hidden = true;
     setMessage(elements.noteMessage, error.message, "error");
+    if (isMissingLLMKeyError(error)) {
+      await openSettings();
+    }
   } finally {
     setLoading(elements.generateNoteButton, false);
     updateExportAvailability();
@@ -1209,6 +1312,9 @@ elements.generateQuizButton.addEventListener("click", async () => {
     currentQuiz = null;
     elements.quizResult.hidden = true;
     setMessage(elements.quizMessage, error.message, "error");
+    if (isMissingLLMKeyError(error)) {
+      await openSettings();
+    }
   } finally {
     setLoading(elements.generateQuizButton, false);
     updateExportAvailability();
@@ -1289,6 +1395,9 @@ elements.qaForm.addEventListener("submit", async (event) => {
       error: true,
     });
     setMessage(elements.qaMessage, error.message, "error");
+    if (isMissingLLMKeyError(error)) {
+      await openSettings();
+    }
   } finally {
     renderChat();
     setQaLoading(false);

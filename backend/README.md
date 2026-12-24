@@ -21,7 +21,7 @@ python -m venv .venv
 Copy-Item .env.example .env
 ```
 
-在 `.env` 中填写 DeepSeek 配置。问答默认使用 Python 后端直连模型；只有需要启用 Dify Workflow 时，才额外填写 Dify 配置并把 `QA_PROVIDER` 设为 `dify` 或 `auto`：
+在 `.env` 中填写 DeepSeek 配置。若使用者通过扩展设置页填写自己的 Key，后端 `.env` 中的模型 Key 可以留空；问答默认使用 Python 后端直连模型，只有需要启用 Dify Workflow 时，才额外填写 Dify 配置并把 `QA_PROVIDER` 设为 `dify` 或 `auto`：
 
 ```env
 DEEPSEEK_API_KEY=你的 Key
@@ -52,7 +52,7 @@ Dify Workflow 的节点、变量、Prompt、DSL 导入文件和输出映射步�
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-当前共 61 个测试，覆盖字幕解析、API、模型状态、QA Provider 选择、笔记生成、题目校验、词项检索、短视频全量上下文、多轮追问、Dify Workflow 请求适配、视频外补充答案、拒答、时间补全和 Markdown 导出。测试中的模型与 HTTP 调用均为 Mock，不会真实消耗 Token。
+当前共 64 个测试，覆盖字幕解析、API、模型状态、扩展 BYOK 请求头、QA Provider 选择、笔记生成、题目校验、词项检索、短视频全量上下文、多轮追问、Dify Workflow 请求适配、视频外补充答案、拒答、时间补全和 Markdown 导出。测试中的模型与 HTTP 调用均为 Mock，不会真实消耗 Token。
 
 ## 4. 启动服务
 
@@ -70,7 +70,21 @@ Dify Workflow 的节点、变量、Prompt、DSL 导入文件和输出映射步�
 
 ### `GET /api/llm/status`
 
-返回模型配置状态，不返回 API Key。
+返回服务端默认模型配置状态，不返回 API Key。
+
+### `POST /api/llm/test`
+
+使用服务端 `.env` 或本次请求头中的模型配置发送一次最小请求，用于验证 Key、Base URL 和模型名。
+
+扩展可通过以下请求头为单次生成请求传入使用者自己的模型配置：
+
+```text
+X-LLM-Api-Key: 使用者的 API Key
+X-LLM-Base-Url: https://api.deepseek.com
+X-LLM-Model: deepseek-flash
+```
+
+这些值只在当前请求内通过 ContextVar 使用，不会写入 `.env`、数据库或日志。只要请求携带了任意 `X-LLM-*` 覆盖项，问答就优先走 Python 直连模型，而不是服务端配置的 Dify Workflow。
 
 ### `POST /api/subtitles/parse`
 

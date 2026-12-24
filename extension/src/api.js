@@ -1,37 +1,94 @@
 export const DEFAULT_API_BASE = "http://127.0.0.1:8000";
 
-const STORAGE_KEY = "apiBase";
+const API_BASE_STORAGE_KEY = "apiBase";
+const LLM_API_KEY_STORAGE_KEY = "llmApiKey";
+const LLM_BASE_URL_STORAGE_KEY = "llmBaseUrl";
+const LLM_MODEL_STORAGE_KEY = "llmModel";
 
 export function normalizeApiBase(apiBase) {
   return (apiBase || DEFAULT_API_BASE).trim().replace(/\/+$/, "");
 }
 
+function normalizeOptionalValue(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
 export async function getApiBase() {
-  const result = await chrome.storage.local.get(STORAGE_KEY);
-  return normalizeApiBase(result[STORAGE_KEY]);
+  const result = await chrome.storage.local.get(API_BASE_STORAGE_KEY);
+  return normalizeApiBase(result[API_BASE_STORAGE_KEY]);
 }
 
 export async function saveApiBase(apiBase) {
   const normalized = normalizeApiBase(apiBase);
-  await chrome.storage.local.set({ [STORAGE_KEY]: normalized });
+  await chrome.storage.local.set({ [API_BASE_STORAGE_KEY]: normalized });
   return normalized;
+}
+
+export async function getLLMSettings() {
+  const result = await chrome.storage.local.get([
+    LLM_API_KEY_STORAGE_KEY,
+    LLM_BASE_URL_STORAGE_KEY,
+    LLM_MODEL_STORAGE_KEY,
+  ]);
+
+  return {
+    apiKey: normalizeOptionalValue(result[LLM_API_KEY_STORAGE_KEY]),
+    baseUrl: normalizeOptionalValue(result[LLM_BASE_URL_STORAGE_KEY]),
+    model: normalizeOptionalValue(result[LLM_MODEL_STORAGE_KEY]),
+  };
+}
+
+export async function saveLLMSettings(settings = {}) {
+  const normalized = {
+    apiKey: normalizeOptionalValue(settings.apiKey),
+    baseUrl: normalizeOptionalValue(settings.baseUrl).replace(/\/+$/, ""),
+    model: normalizeOptionalValue(settings.model),
+  };
+
+  await chrome.storage.local.set({
+    [LLM_API_KEY_STORAGE_KEY]: normalized.apiKey,
+    [LLM_BASE_URL_STORAGE_KEY]: normalized.baseUrl,
+    [LLM_MODEL_STORAGE_KEY]: normalized.model,
+  });
+
+  return normalized;
+}
+
+async function buildLLMHeaders(settingsOverride) {
+  const settings = settingsOverride || (await getLLMSettings());
+  const headers = {};
+
+  if (settings.apiKey) {
+    headers["X-LLM-Api-Key"] = settings.apiKey;
+  }
+  if (settings.baseUrl) {
+    headers["X-LLM-Base-Url"] = settings.baseUrl;
+  }
+  if (settings.model) {
+    headers["X-LLM-Model"] = settings.model;
+  }
+
+  return headers;
 }
 
 async function requestJson(apiBase, path, options = {}) {
   const url = `${normalizeApiBase(apiBase)}${path}`;
+  const { llm, headers: optionHeaders, ...fetchOptions } = options;
+  const llmHeaders = await buildLLMHeaders(llm);
 
   let response;
   try {
     response = await fetch(url, {
-      ...options,
+      ...fetchOptions,
       headers: {
         "Content-Type": "application/json",
-        ...(options.headers || {}),
+        ...llmHeaders,
+        ...(optionHeaders || {}),
       },
     });
   } catch (error) {
     throw new Error(
-      `无法连接后端：${url}。请确认 FastAPI 已启动，且地址和端口正确。`
+      `无法连接后端：${url}。请确认本地 FastAPI 已启动，且地址和端口正确。`
     );
   }
 
@@ -50,6 +107,14 @@ async function requestJson(apiBase, path, options = {}) {
 
 export function checkHealth(apiBase) {
   return requestJson(apiBase, "/api/health");
+}
+
+export function testLLMConnection(apiBase, settings) {
+  return requestJson(apiBase, "/api/llm/test", {
+    method: "POST",
+    body: "{}",
+    llm: settings,
+  });
 }
 
 export function parseSubtitles(apiBase, rawSubtitle) {
@@ -111,12 +176,16 @@ function parseExportFilename(disposition, fallback = "videonote-export.md") {
 
 export async function exportMarkdown(apiBase, payload) {
   const url = `${normalizeApiBase(apiBase)}/api/export/markdown`;
+  const llmHeaders = await buildLLMHeaders();
 
   let response;
   try {
     response = await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...llmHeaders,
+      },
       body: JSON.stringify(payload),
     });
   } catch (error) {
