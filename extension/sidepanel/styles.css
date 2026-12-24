@@ -1218,6 +1218,20 @@ button:disabled {
   cursor: pointer;
 }
 
+.field-optional {
+  color: var(--muted-light);
+  font-style: normal;
+  font-weight: 500;
+}
+
+.field-help {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.55;
+}
+
 .form-field input:focus,
 .form-field select:focus {
   outline: 2px solid rgba(232, 74, 117, 0.22);

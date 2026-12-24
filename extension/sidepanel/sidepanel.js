@@ -48,6 +48,7 @@ const elements = {
   closeSettingsButton: document.querySelector("#closeSettingsButton"),
   llmApiKeyInput: document.querySelector("#llmApiKeyInput"),
   llmModelInput: document.querySelector("#llmModelInput"),
+  llmModelHelp: document.querySelector("#llmModelHelp"),
   llmProviderSelect: document.querySelector("#llmProviderSelect"),
   llmBaseUrlField: document.querySelector("#llmBaseUrlField"),
   llmBaseUrlInput: document.querySelector("#llmBaseUrlInput"),
@@ -111,17 +112,35 @@ function isMissingLLMKeyError(error) {
 }
 
 const LLM_BASE_URL_PRESETS = [
-  { value: "deepseek", url: "https://api.deepseek.com" },
-  { value: "openai", url: "https://api.openai.com/v1" },
+  {
+    value: "deepseek",
+    url: "https://api.deepseek.com",
+    modelPlaceholder: "例如 deepseek-chat",
+  },
+  {
+    value: "openai",
+    url: "https://api.openai.com/v1",
+    modelPlaceholder: "例如 gpt-4o-mini",
+  },
   {
     value: "qwen",
     url: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    modelPlaceholder: "例如 qwen-plus",
   },
-  { value: "zhipu", url: "https://open.bigmodel.cn/api/paas/v4" },
-  { value: "moonshot", url: "https://api.moonshot.cn/v1" },
+  {
+    value: "zhipu",
+    url: "https://open.bigmodel.cn/api/paas/v4",
+    modelPlaceholder: "例如 glm-4-flash",
+  },
+  {
+    value: "moonshot",
+    url: "https://api.moonshot.cn/v1",
+    modelPlaceholder: "例如 moonshot-v1-8k",
+  },
   {
     value: "volcengine",
     url: "https://ark.cn-beijing.volces.com/api/v3",
+    modelPlaceholder: "填写模型 ID 或接入点 ID",
   },
 ];
 
@@ -144,30 +163,35 @@ function detectLLMProvider(baseUrl) {
   return matched?.value || "custom";
 }
 
-function syncBaseUrlField() {
+function syncProviderFields() {
   const provider = elements.llmProviderSelect.value;
   const preset = LLM_BASE_URL_PRESETS.find((item) => item.value === provider);
 
   if (provider === "custom") {
     elements.llmBaseUrlField.hidden = false;
+  } else {
+    elements.llmBaseUrlField.hidden = true;
+    elements.llmBaseUrlInput.value = preset?.url || "";
+  }
+
+  if (provider === "default") {
+    elements.llmModelInput.placeholder = "留空则使用后端默认模型";
+    elements.llmModelHelp.textContent =
+      "使用后端 .env 中配置的模型时可以留空；填写后会覆盖后端模型名。";
     return;
   }
 
-  elements.llmBaseUrlField.hidden = true;
-  elements.llmBaseUrlInput.value = preset?.url || "";
+  elements.llmModelInput.placeholder =
+    preset?.modelPlaceholder || "填写该服务支持的模型 ID";
+  elements.llmModelHelp.textContent =
+    "使用自己的 Key 或第三方服务时，建议填写对应模型 ID；留空会回退到后端默认模型名，可能与当前服务商不匹配。";
 }
 
 elements.llmProviderSelect.addEventListener("change", () => {
-  const provider = elements.llmProviderSelect.value;
-  if (provider === "custom") {
-    elements.llmBaseUrlField.hidden = false;
+  syncProviderFields();
+  if (elements.llmProviderSelect.value === "custom") {
     elements.llmBaseUrlInput.focus();
-    return;
   }
-
-  const preset = LLM_BASE_URL_PRESETS.find((item) => item.value === provider);
-  elements.llmBaseUrlInput.value = preset?.url || "";
-  elements.llmBaseUrlField.hidden = true;
 });
 
 async function openSettings() {
@@ -180,7 +204,7 @@ async function openSettings() {
   elements.llmModelInput.value = llmSettings.model;
   elements.llmBaseUrlInput.value = llmSettings.baseUrl;
   elements.llmProviderSelect.value = detectLLMProvider(llmSettings.baseUrl);
-  syncBaseUrlField();
+  syncProviderFields();
   elements.apiBaseInput.value = apiBase;
   setMessage(elements.settingsMessage, "");
   elements.settingsModal.hidden = false;

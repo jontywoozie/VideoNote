@@ -227,43 +227,45 @@
         </label>
 
         <label class="form-field">
-          <span>模型名称</span>
+          <span>模型服务商 / Base URL</span>
+          <select id="llmProviderSelect">
+            <option value="default">使用后端默认配置</option>
+            <option value="deepseek">DeepSeek</option>
+            <option value="openai">OpenAI</option>
+            <option value="qwen">阿里通义千问</option>
+            <option value="zhipu">智谱 GLM</option>
+            <option value="moonshot">Kimi / Moonshot</option>
+            <option value="volcengine">火山方舟</option>
+            <option value="custom">自定义兼容地址</option>
+          </select>
+        </label>
+
+        <label class="form-field" id="llmBaseUrlField" hidden>
+          <span>自定义 Base URL（通常到 /v1）</span>
           <input
-            id="llmModelInput"
+            id="llmBaseUrlInput"
             type="text"
-            placeholder="例如 deepseek-flash、gpt-4o-mini"
+            placeholder="https://api.example.com/v1"
             autocomplete="off"
             spellcheck="false"
           />
         </label>
 
+        <label class="form-field">
+          <span>模型名称 <em class="field-optional">（使用后端默认时可留空）</em></span>
+          <input
+            id="llmModelInput"
+            type="text"
+            placeholder="留空则使用后端默认模型"
+            autocomplete="off"
+            spellcheck="false"
+            aria-describedby="llmModelHelp"
+          />
+          <small id="llmModelHelp" class="field-help"></small>
+        </label>
+
         <details class="advanced-settings">
-          <summary>高级连接设置</summary>
-
-          <label class="form-field">
-            <span>模型服务商 / Base URL</span>
-            <select id="llmProviderSelect">
-              <option value="default">使用后端默认地址</option>
-              <option value="deepseek">DeepSeek</option>
-              <option value="openai">OpenAI</option>
-              <option value="qwen">阿里通义千问</option>
-              <option value="zhipu">智谱 GLM</option>
-              <option value="moonshot">Kimi / Moonshot</option>
-              <option value="volcengine">火山方舟</option>
-              <option value="custom">自定义兼容地址</option>
-            </select>
-          </label>
-
-          <label class="form-field" id="llmBaseUrlField" hidden>
-            <span>自定义 Base URL（通常到 /v1）</span>
-            <input
-              id="llmBaseUrlInput"
-              type="text"
-              placeholder="https://api.example.com/v1"
-              autocomplete="off"
-              spellcheck="false"
-            />
-          </label>
+          <summary>高级设置</summary>
 
           <label class="form-field">
             <span>后端地址（可选）</span>
